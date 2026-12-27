@@ -10,8 +10,9 @@ services:
       # Persist user connections across container rebuilds
       - ./data:/app/data
     env_file:
-      # Load API keys and secrets from .env (gitignored)
-      - .env
+      # Load API keys and secrets from .env (gitignored, optional)
+      - path: .env
+        required: false
     environment:
       - NODE_ENV=production
       - PORT=3000
