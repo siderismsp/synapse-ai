@@ -22,6 +22,11 @@
 }
 
 /* --- Base --- */
+html {
+  /* Render native form controls (select dropdowns, scrollbars) in dark mode */
+  color-scheme: dark;
+}
+
 body {
   background: #090B10;
   color: #E2E8F0;
