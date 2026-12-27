@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   description:
     "Universal operational dashboard for local LLM stacks, cloud routers, agent runtimes, GPU hosts, and memory services.",
   icons: {
-    icon: "/logo.png",
+    icon: "/icon.png",
   },
 };
 
