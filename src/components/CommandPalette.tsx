@@ -2,13 +2,14 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useDashboard } from "./DashboardProvider";
-import { Search, RefreshCw, Plus, ExternalLink } from "lucide-react";
+import { Search, RefreshCw, Plus, ExternalLink, Plug } from "lucide-react";
 
 interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
   onInspect: (connectionId: string) => void;
   onAddConnection: () => void;
+  onOpenSetup?: () => void;
 }
 
 export function CommandPalette({
@@ -16,6 +17,7 @@ export function CommandPalette({
   onClose,
   onInspect,
   onAddConnection,
+  onOpenSetup,
 }: CommandPaletteProps) {
   const { connections, refresh, demoMode, toggleDemoMode } = useDashboard();
   const [query, setQuery] = useState("");
@@ -41,6 +43,19 @@ export function CommandPalette({
         onClose();
       },
     },
+    ...(onOpenSetup
+      ? [
+          {
+            id: "open-setup",
+            label: "Open Initial Setup",
+            icon: <Plug size={14} />,
+            action: () => {
+              onOpenSetup();
+              onClose();
+            },
+          },
+        ]
+      : []),
     {
       id: "toggle-demo",
       label: demoMode ? "Disable Demo Mode" : "Enable Demo Mode",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { DashboardProvider, useDashboard } from "./DashboardProvider";
 import { OverviewStrip } from "./OverviewStrip";
 import { TopologyMap } from "./TopologyMap";
@@ -9,15 +9,28 @@ import { ServiceGrid } from "./ServiceCard";
 import { DetailsDrawer } from "./DetailsDrawer";
 import { ConnectionModal } from "./ConnectionModal";
 import { CommandPalette } from "./CommandPalette";
+import { SetupWorkspace } from "./SetupWorkspace";
 import Image from "next/image";
-import { Activity, Plus } from "lucide-react";
+import { Activity, Plus, Plug } from "lucide-react";
 
 function DashboardContent() {
-  const { demoMode, toggleDemoMode, loading, lastUpdated, refresh } = useDashboard();
+  const { demoMode, toggleDemoMode, loading, lastUpdated, refresh, connections } =
+    useDashboard();
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // Setup view: auto-shown on a fresh stack, or opened manually
+  const [setupView, setSetupView] = useState(false);
+  const setupShownRef = useRef(false);
+
+  // Auto-render the setup workspace when no connections exist yet
+  useEffect(() => {
+    if (!loading && !demoMode && connections.length === 0 && !setupShownRef.current) {
+      setupShownRef.current = true;
+      setSetupView(true);
+    }
+  }, [loading, demoMode, connections.length]);
 
   // Ctrl+K / Cmd+K for command palette
   useEffect(() => {
@@ -36,6 +49,30 @@ function DashboardContent() {
       <div className="flex items-center justify-center h-[60vh]">
         <Activity size={24} className="text-cyan animate-pulse" />
       </div>
+    );
+  }
+
+  // Initial Setup workflow (fresh stack or manually opened)
+  if (setupView) {
+    return (
+      <>
+        <SetupWorkspace
+          onExit={() => setSetupView(false)}
+          onEdit={(id) => {
+            setEditId(id);
+            setModalOpen(true);
+          }}
+        />
+        {/* Edit modal still works while the setup view is open */}
+        <ConnectionModal
+          open={modalOpen}
+          onClose={() => {
+            setModalOpen(false);
+            setEditId(null);
+          }}
+          editId={editId}
+        />
+      </>
     );
   }
 
@@ -73,6 +110,16 @@ function DashboardContent() {
               title="Command Palette (Ctrl+K)"
             >
               <kbd className="hidden sm:inline text-[10px]">Ctrl+K</kbd>
+            </button>
+
+            {/* Setup */}
+            <button
+              onClick={() => setSetupView(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs text-gray-500 hover:text-gray-300 hover:bg-white/[0.04] transition-colors"
+              title="Initial Setup"
+            >
+              <Plug size={13} />
+              <span className="hidden sm:inline">Setup</span>
             </button>
 
             {/* Add Connection */}
@@ -151,6 +198,7 @@ function DashboardContent() {
         onClose={() => setPaletteOpen(false)}
         onInspect={setDrawerId}
         onAddConnection={() => setModalOpen(true)}
+        onOpenSetup={() => setSetupView(true)}
       />
     </div>
   );
