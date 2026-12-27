@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useDashboard } from "./DashboardProvider";
 import { X } from "lucide-react";
 import type { ProviderType, ConnectionCategory } from "@/lib/types";
@@ -66,6 +66,9 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
   const existing = editId ? connections.find((c) => c.id === editId) : null;
 
   const [name, setName] = useState("");
+  // Tracks pointer-down origin so text-selection drags that end on the
+  // backdrop don't close the modal and discard the form.
+  const backdropPressRef = useRef<EventTarget | null>(null);
   const [type, setType] = useState<ProviderType>("openai-compat");
   const [baseUrl, setBaseUrl] = useState("http://localhost:8080");
   const [apiKeyRef, setApiKeyRef] = useState("");
@@ -132,7 +135,17 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-black/50 z-40 modal-backdrop flex items-center justify-center"
-        onClick={onClose}
+        onMouseDown={(e) => {
+          backdropPressRef.current = e.target;
+        }}
+        onClick={(e) => {
+          // Only close if both press and release happened on the backdrop
+          // itself — never when a drag-selection started inside the modal.
+          if (backdropPressRef.current === e.target && e.target === e.currentTarget) {
+            onClose();
+          }
+          backdropPressRef.current = null;
+        }}
       >
         {/* Modal */}
         <div

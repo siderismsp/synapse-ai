@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useDashboard } from "./DashboardProvider";
 import { Sparkline } from "./Sparkline";
 import type { ProviderStatusResult, GpuInfo } from "@/lib/types";
@@ -41,6 +41,10 @@ export function DetailsDrawer({ connectionId, onClose, onEdit }: DetailsDrawerPr
     setActiveTab("overview");
   }, [connectionId]);
 
+  // Track pointer-down origin so text-selection drags that end on the
+  // backdrop don't close the drawer and lose context.
+  const backdropPressRef = useRef<EventTarget | null>(null);
+
   if (!connection) return null;
 
   const handleTest = async () => {
@@ -61,7 +65,13 @@ export function DetailsDrawer({ connectionId, onClose, onEdit }: DetailsDrawerPr
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-black/40 z-40 modal-backdrop"
-        onClick={onClose}
+        onMouseDown={(e) => {
+          backdropPressRef.current = e.target;
+        }}
+        onClick={(e) => {
+          if (backdropPressRef.current === e.target) onClose();
+          backdropPressRef.current = null;
+        }}
       />
 
       {/* Drawer */}
