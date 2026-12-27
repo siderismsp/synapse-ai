@@ -1,0 +1,19 @@
+services:
+  synapse:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: synapse
+    ports:
+      - "3000:3000"
+    volumes:
+      # Persist user connections across container rebuilds
+      - ./data:/app/data
+    env_file:
+      # Load API keys and secrets from .env (gitignored)
+      - .env
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - HOSTNAME=0.0.0.0
+    restart: unless-stopped

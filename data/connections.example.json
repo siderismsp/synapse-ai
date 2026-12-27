@@ -1,0 +1,88 @@
+{
+  "connections": [
+    {
+      "id": "strata-local",
+      "name": "Strata (Local Engine)",
+      "type": "openai-compat",
+      "baseUrl": "http://localhost:8080",
+      "apiKeyRef": "env:STRATA_API_KEY",
+      "enabled": true,
+      "category": "local-engine",
+      "webUiUrl": null,
+      "connectsTo": ["ollama-primary", "openrouter-cloud"],
+      "meta": {
+        "description": "Primary local inference engine (Strata, vLLM, llama-server, LM Studio)"
+      }
+    },
+    {
+      "id": "ollama-primary",
+      "name": "Ollama",
+      "type": "ollama",
+      "baseUrl": "http://localhost:11434",
+      "apiKeyRef": null,
+      "enabled": true,
+      "category": "local-engine",
+      "webUiUrl": null,
+      "connectsTo": ["strata-local"],
+      "meta": {
+        "description": "Local model runtime with VRAM tracking"
+      }
+    },
+    {
+      "id": "openrouter-cloud",
+      "name": "OpenRouter",
+      "type": "openrouter",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "apiKeyRef": "env:OPENROUTER_API_KEY",
+      "enabled": true,
+      "category": "cloud-router",
+      "webUiUrl": "https://openrouter.ai",
+      "connectsTo": [],
+      "meta": {
+        "description": "Cloud model router with credit tracking"
+      }
+    },
+    {
+      "id": "hermes-gateway",
+      "name": "Hermes Agent Gateway",
+      "type": "hermes",
+      "baseUrl": "http://localhost:3100",
+      "apiKeyRef": "env:HERMES_API_KEY",
+      "enabled": true,
+      "category": "agent",
+      "webUiUrl": null,
+      "connectsTo": ["strata-local", "hindsight-memory"],
+      "meta": {
+        "description": "Agent orchestration gateway"
+      }
+    },
+    {
+      "id": "hindsight-memory",
+      "name": "Hindsight Memory",
+      "type": "hindsight",
+      "baseUrl": "http://localhost:8181",
+      "apiKeyRef": null,
+      "enabled": true,
+      "category": "memory",
+      "webUiUrl": "http://localhost:8181/dashboard",
+      "connectsTo": [],
+      "meta": {
+        "description": "Long-term memory store for agents"
+      }
+    },
+    {
+      "id": "gpu-node-0",
+      "name": "GPU Node (RTX 4090)",
+      "type": "gpu-node",
+      "baseUrl": "http://localhost:9401",
+      "apiKeyRef": null,
+      "enabled": true,
+      "category": "gpu",
+      "webUiUrl": null,
+      "connectsTo": ["strata-local", "ollama-primary"],
+      "meta": {
+        "description": "Local GPU monitoring via gpu-agent.py (nvidia-smi)"
+      }
+    }
+  ]
+}

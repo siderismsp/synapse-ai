@@ -1,0 +1,387 @@
+"use client";
+
+import { useDashboard } from "./DashboardProvider";
+import { Sparkline } from "./Sparkline";
+import type { MaskedConnection, ProviderStatusResult } from "@/lib/types";
+import {
+  Cpu,
+  Cloud,
+  Bot,
+  Database,
+  Globe,
+  ExternalLink,
+  Search,
+  Circle,
+  Monitor,
+} from "lucide-react";
+
+const CATEGORY_ICONS: Record<string, React.ReactNode> = {
+  "local-engine": <Cpu size={16} />,
+  "cloud-router": <Cloud size={16} />,
+  agent: <Bot size={16} />,
+  memory: <Database size={16} />,
+  gpu: <Monitor size={16} />,
+  generic: <Globe size={16} />,
+};
+
+const CATEGORY_COLORS: Record<string, string> = {
+  "local-engine": "text-cyan",
+  "cloud-router": "text-violet",
+  agent: "text-indigo",
+  memory: "text-indigo",
+  gpu: "text-emerald",
+  generic: "text-gray-400",
+};
+
+const CATEGORY_BADGE_BG: Record<string, string> = {
+  "local-engine": "bg-cyan/10 text-cyan/80 border-cyan/20",
+  "cloud-router": "bg-violet/10 text-violet/80 border-violet/20",
+  agent: "bg-indigo/10 text-indigo/80 border-indigo/20",
+  memory: "bg-indigo/10 text-indigo/80 border-indigo/20",
+  gpu: "bg-emerald/10 text-emerald/80 border-emerald/20",
+  generic: "bg-gray-500/10 text-gray-400 border-gray-500/20",
+};
+
+const STATUS_DOT: Record<string, string> = {
+  online: "bg-emerald",
+  degraded: "bg-amber",
+  offline: "bg-rose",
+};
+
+function formatBytes(bytes: number): string {
+  if (bytes === 0) return "0 B";
+  const gb = bytes / (1024 ** 3);
+  if (gb >= 1) return `${gb.toFixed(1)} GB`;
+  const mb = bytes / (1024 ** 2);
+  return `${mb.toFixed(0)} MB`;
+}
+
+function formatUsd(val: number): string {
+  return `$${val.toFixed(2)}`;
+}
+
+interface ServiceCardProps {
+  connection: MaskedConnection;
+  nodeStatus?: ProviderStatusResult;
+  onInspect: (connectionId: string) => void;
+}
+
+function ServiceCard({ connection, nodeStatus, onInspect }: ServiceCardProps) {
+  const { latencyHistory, unloadModel, demoMode } = useDashboard();
+  const latency = latencyHistory[connection.id] ?? [];
+  const status = nodeStatus?.status ?? "offline";
+  const icon = CATEGORY_ICONS[connection.category] ?? CATEGORY_ICONS.generic;
+  const colorClass = CATEGORY_COLORS[connection.category] ?? "text-gray-400";
+  const badgeBg = CATEGORY_BADGE_BG[connection.category] ?? CATEGORY_BADGE_BG.generic;
+  const dotClass = STATUS_DOT[status] ?? STATUS_DOT.offline;
+
+  return (
+    <div className="surface-panel p-4 flex flex-col gap-3 group hover:border-white/[0.12] transition-colors">
+      {/* Header row */}
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <span className={colorClass}>{icon}</span>
+          <span className="font-medium text-sm text-gray-200 truncate max-w-[140px]">
+            {connection.name}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {connection.webUiUrl && (
+            <a
+              href={connection.webUiUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="p-1 rounded hover:bg-white/[0.06] text-gray-600 hover:text-gray-400 transition-colors"
+              title="Open Web UI"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <ExternalLink size={12} />
+            </a>
+          )}
+          <Circle
+            size={7}
+            className={`${dotClass} ${status === "online" ? "led-pulse" : ""}`}
+            fill="currentColor"
+          />
+          {demoMode && (
+            <span className="text-[9px] uppercase tracking-wider text-violet/50 font-medium">
+              demo
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Category badge */}
+      <div className="flex items-center gap-2">
+        <span
+          className={`inline-flex px-2 py-0.5 rounded text-[10px] font-medium border ${badgeBg}`}
+        >
+          {connection.category}
+        </span>
+      </div>
+
+      {/* Sparkline */}
+      <div className="flex items-center justify-between">
+        <Sparkline data={latency} color={status === "online" ? "#22D3EE" : "#FB7185"} />
+        <span className="telemetry text-xs text-gray-500">
+          {latency.length > 0 ? `${latency[latency.length - 1]}ms` : "—"}
+        </span>
+      </div>
+
+      {/* Provider-aware telemetry block */}
+      <TelemetryBlock
+        connection={connection}
+        nodeStatus={nodeStatus}
+        onUnload={unloadModel}
+      />
+
+      {/* Action footer */}
+      <div className="flex items-center gap-2 mt-auto pt-2 border-t border-white/[0.04]">
+        <button
+          onClick={() => onInspect(connection.id)}
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-white/[0.04] hover:bg-white/[0.08] text-gray-300 transition-colors"
+        >
+          <Search size={12} />
+          Inspect
+        </button>
+        {connection.webUiUrl && (
+          <a
+            href={connection.webUiUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-white/[0.04] hover:bg-white/[0.08] text-gray-300 transition-colors"
+          >
+            Open UI
+            <ExternalLink size={11} />
+          </a>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TelemetryBlock({
+  connection,
+  nodeStatus,
+  onUnload,
+}: {
+  connection: MaskedConnection;
+  nodeStatus?: ProviderStatusResult;
+  onUnload: (connectionId: string, model: string) => Promise<boolean>;
+}) {
+  if (!nodeStatus) {
+    return <div className="text-xs text-gray-600 telemetry">Waiting for data…</div>;
+  }
+
+  if (nodeStatus.error) {
+    return (
+      <div className="text-xs text-rose/80 telemetry truncate" title={nodeStatus.error}>
+        {nodeStatus.error}
+      </div>
+    );
+  }
+
+  // Local LLM cards
+  if (connection.type === "openai-compat" || connection.type === "ollama") {
+    const models = nodeStatus.loadedModels ?? [];
+    return (
+      <div className="flex flex-col gap-1.5">
+        {models.length === 0 && (
+          <span className="text-xs text-gray-600">No models loaded</span>
+        )}
+        {models.map((m) => (
+          <div key={m.id} className="flex items-center justify-between gap-2">
+            <div className="flex flex-col gap-0.5 min-w-0">
+              <span className="text-xs text-gray-300 truncate telemetry">{m.id}</span>
+              {m.contextLength != null && (
+                <span className="text-[10px] text-gray-600 telemetry">
+                  ctx: {m.contextLength.toLocaleString()}
+                </span>
+              )}
+            </div>
+            {m.sizeVram != null && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="text-[10px] telemetry text-cyan/70">
+                  {formatBytes(m.sizeVram)}
+                </span>
+                {connection.type === "ollama" && (
+                  <button
+                    onClick={() => onUnload(connection.id, m.id)}
+                    className="text-[10px] px-1.5 py-0.5 rounded bg-rose/10 text-rose/70 hover:bg-rose/20 transition-colors"
+                    title="Unload model to free VRAM"
+                  >
+                    Unload
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        ))}
+        {nodeStatus.totalModelsInstalled != null && (
+          <span className="text-[10px] text-gray-600 telemetry">
+            {nodeStatus.totalModelsInstalled} installed
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  // OpenRouter card
+  if (connection.type === "openrouter" && nodeStatus.credits) {
+    const c = nodeStatus.credits;
+    const balance = c.balance ?? 0;
+    const total = c.totalCredits ?? 0;
+    const pct = total > 0 ? Math.min((balance / total) * 100, 100) : 0;
+
+    return (
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between">
+          <span className="telemetry text-sm font-semibold text-violet">
+            {formatUsd(balance)}
+          </span>
+          <span className="text-[10px] text-gray-600 telemetry">
+            of {formatUsd(total)}
+          </span>
+        </div>
+        {/* Credit bar */}
+        <div className="h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+          <div
+            className="h-full rounded-full transition-all duration-500"
+            style={{
+              width: `${pct}%`,
+              background:
+                pct > 50
+                  ? "linear-gradient(90deg, #A78BFA, #818CF8)"
+                  : pct > 20
+                    ? "linear-gradient(90deg, #FBBF24, #F59E0B)"
+                    : "linear-gradient(90deg, #FB7185, #F43F5E)",
+            }}
+          />
+        </div>
+        <div className="flex items-center gap-3 text-[10px] text-gray-500 telemetry">
+          {c.usageDaily != null && <span>daily: {formatUsd(c.usageDaily)}</span>}
+          {c.usageMonthly != null && <span>monthly: {formatUsd(c.usageMonthly)}</span>}
+        </div>
+      </div>
+    );
+  }
+
+  // GPU node card
+  if (connection.type === "gpu-node" && nodeStatus.gpus) {
+    const gpus = nodeStatus.gpus;
+    return (
+      <div className="flex flex-col gap-2">
+        {gpus.map((gpu) => {
+          const vramPct = gpu.vramTotalMb > 0 ? (gpu.vramUsedMb / gpu.vramTotalMb) * 100 : 0;
+          return (
+            <div key={gpu.index} className="flex flex-col gap-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] text-gray-400 truncate max-w-[120px]">
+                  GPU{gpu.index}: {gpu.name.replace("NVIDIA GeForce ", "")}
+                </span>
+                <span className="telemetry text-[10px] text-gray-500">
+                  {gpu.tempC}°C
+                </span>
+              </div>
+              {/* Compute % bar */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-[9px] text-gray-600 w-6 telemetry">CPU</span>
+                <div className="flex-1 h-1 rounded-full bg-white/[0.06] overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{
+                      width: `${gpu.utilizationPct}%`,
+                      background: gpu.utilizationPct > 80 ? "#FB7185" : gpu.utilizationPct > 50 ? "#FBBF24" : "#34D399",
+                    }}
+                  />
+                </div>
+                <span className="telemetry text-[9px] text-gray-500 w-8 text-right">
+                  {gpu.utilizationPct}%
+                </span>
+              </div>
+              {/* VRAM % bar */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-[9px] text-gray-600 w-6 telemetry">VRM</span>
+                <div className="flex-1 h-1 rounded-full bg-white/[0.06] overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{
+                      width: `${vramPct}%`,
+                      background: vramPct > 85 ? "#FB7185" : vramPct > 60 ? "#FBBF24" : "#22D3EE",
+                    }}
+                  />
+                </div>
+                <span className="telemetry text-[9px] text-gray-500 w-12 text-right">
+                  {(gpu.vramUsedMb / 1024).toFixed(1)}/{(gpu.vramTotalMb / 1024).toFixed(0)}G
+                </span>
+              </div>
+              {/* Power */}
+              <div className="flex items-center gap-2 text-[9px] text-gray-600 telemetry">
+                <span>{gpu.powerW}W / {gpu.powerLimitW}W</span>
+                {gpu.fanPct > 0 && <span>fan {gpu.fanPct}%</span>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  // Agent / Memory / Generic cards
+  const metrics: [string, string][] = [];
+  if (nodeStatus.activeSessions != null) {
+    metrics.push(["Sessions", String(nodeStatus.activeSessions)]);
+  }
+  if (nodeStatus.gatewayStatus) {
+    metrics.push(["Status", nodeStatus.gatewayStatus]);
+  }
+  if (nodeStatus.banks) {
+    metrics.push(["Banks", nodeStatus.banks.join(", ")]);
+  }
+  if (nodeStatus.memoryHealth) {
+    metrics.push(["Health", nodeStatus.memoryHealth]);
+  }
+
+  if (metrics.length === 0) {
+    return <div className="text-xs text-gray-600 telemetry">—</div>;
+  }
+
+  return (
+    <div className="flex flex-col gap-0.5">
+      {metrics.map(([label, value]) => (
+        <div key={label} className="flex items-center justify-between text-[11px]">
+          <span className="text-gray-500">{label}</span>
+          <span className="telemetry text-gray-300">{value}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+interface ServiceGridProps {
+  onInspect: (connectionId: string) => void;
+}
+
+export function ServiceGrid({ onInspect }: ServiceGridProps) {
+  const { connections, status } = useDashboard();
+
+  const statusMap = new Map<string, ProviderStatusResult>();
+  if (status) {
+    for (const node of status.nodes) {
+      statusMap.set(node.connectionId, node);
+    }
+  }
+
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+      {connections.map((conn) => (
+        <ServiceCard
+          key={conn.id}
+          connection={conn}
+          nodeStatus={statusMap.get(conn.id)}
+          onInspect={onInspect}
+        />
+      ))}
+    </div>
+  );
+}

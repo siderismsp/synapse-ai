@@ -1,0 +1,46 @@
+# =============================================================================
+# Local AI Control Center — Multi-stage Docker build
+# =============================================================================
+
+# --- Stage 1: Dependencies ---
+FROM node:22-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+# --- Stage 2: Build ---
+FROM node:22-alpine AS builder
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+# --- Stage 3: Production ---
+FROM node:22-alpine AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV PORT=3000
+ENV HOSTNAME=0.0.0.0
+
+# Create non-root user
+RUN addgroup -g 1001 -S nextjs && \
+    adduser -S nextjs -u 1001
+
+# Copy standalone build output
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
+COPY --from=builder /app/public ./public
+
+# Copy example connections (seeded on first run by config.ts)
+COPY --from=builder /app/data/connections.example.json ./data/connections.example.json
+
+# Ensure data directory is writable by the non-root user
+RUN mkdir -p /app/data && chown -R nextjs:nextjs /app/data
+
+USER nextjs
+
+EXPOSE 3000
+
+CMD ["node", "server.js"]

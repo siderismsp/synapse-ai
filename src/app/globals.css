@@ -1,26 +1,150 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/* ===================================================================
+   Local AI Control Center — Obsidian Instrument Panel Design System
+   =================================================================== */
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-background: #090B10;
+  --color-foreground: #E2E8F0;
+  --color-surface: #11141D;
+  --color-surface-elevated: #181C28;
+  --color-border: rgba(255, 255, 255, 0.08);
+  --color-border-strong: rgba(255, 255, 255, 0.12);
+  --color-emerald: #34D399;
+  --color-amber: #FBBF24;
+  --color-rose: #FB7185;
+  --color-cyan: #22D3EE;
+  --color-violet: #A78BFA;
+  --color-indigo: #818CF8;
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* --- Base --- */
+body {
+  background: #090B10;
+  color: #E2E8F0;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+/* --- Dot-grid background --- */
+.dot-grid {
+  background-image: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.04) 1px,
+    transparent 1px
+  );
+  background-size: 24px 24px;
+}
+
+/* --- Surface panel with specular top edge --- */
+.surface-panel {
+  background: #11141D;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-top-color: rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+}
+
+.surface-panel-elevated {
+  background: #181C28;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-top-color: rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+}
+
+/* --- Monospace telemetry with tabular nums --- */
+.telemetry {
+  font-family: var(--font-geist-mono), monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+/* --- Status LED pulse --- */
+@keyframes led-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+.led-pulse {
+  animation: led-pulse 2s ease-in-out infinite;
+}
+
+/* --- Topology link animation --- */
+@keyframes dash-flow {
+  to { stroke-dashoffset: -20; }
+}
+
+.link-animated {
+  stroke-dasharray: 6 4;
+  animation: dash-flow 1s linear infinite;
+}
+
+.link-static {
+  stroke-dasharray: none;
+}
+
+/* --- Scrollbar styling --- */
+.custom-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.custom-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+}
+.custom-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* --- Drawer slide-in --- */
+@keyframes slide-in-right {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+.drawer-enter {
+  animation: slide-in-right 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* --- Modal fade-in --- */
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes scale-in {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.modal-backdrop {
+  animation: fade-in 0.15s ease-out;
+}
+
+.modal-content {
+  animation: scale-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* --- Reduced motion --- */
+@media (prefers-reduced-motion: reduce) {
+  .led-pulse,
+  .link-animated,
+  .drawer-enter,
+  .modal-backdrop,
+  .modal-content {
+    animation: none;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* --- Command palette --- */
+@keyframes palette-in {
+  from { opacity: 0; transform: translateY(-8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.palette-enter {
+  animation: palette-in 0.15s cubic-bezier(0.16, 1, 0.3, 1);
 }

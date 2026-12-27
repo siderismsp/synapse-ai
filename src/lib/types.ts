@@ -1,0 +1,232 @@
+// =============================================================================
+// Core Types — Local AI Control Center
+// =============================================================================
+
+// --- Connection Configuration (persisted in data/connections.json) ---
+
+export type ProviderType =
+  | "openai-compat"
+  | "ollama"
+  | "openrouter"
+  | "hermes"
+  | "hindsight"
+  | "gpu-node"
+  | "generic";
+
+export type ConnectionCategory =
+  | "local-engine"
+  | "cloud-router"
+  | "agent"
+  | "memory"
+  | "gpu"
+  | "generic";
+
+export interface ConnectionConfig {
+  id: string;
+  name: string;
+  type: ProviderType;
+  baseUrl: string;
+  /** Either "env:VAR_NAME" to read from process.env, or null */
+  apiKeyRef: string | null;
+  enabled: boolean;
+  category: ConnectionCategory;
+  /** Optional URL to the provider's own web UI */
+  webUiUrl: string | null;
+  /** IDs of other connections this node connects to (for topology map) */
+  connectsTo: string[];
+  meta: {
+    description?: string;
+    [key: string]: unknown;
+  };
+}
+
+export interface ConnectionsFile {
+  connections: ConnectionConfig[];
+}
+
+// --- Provider Status Results (returned by adapters) ---
+
+export type NodeStatus = "online" | "degraded" | "offline";
+
+export interface LoadedModel {
+  id: string;
+  /** Context window size in tokens, if reported */
+  contextLength?: number;
+  /** Modalities: text, vision, image, audio, etc. */
+  modalities?: string[];
+  /** VRAM usage in bytes (Ollama-specific) */
+  sizeVram?: number;
+  /** Total size in bytes */
+  size?: number;
+}
+
+export interface CreditInfo {
+  /** Remaining balance in USD (account-wide) */
+  totalCredits?: number;
+  /** Total usage in USD (account-wide) */
+  totalUsage?: number;
+  /** Remaining after usage */
+  balance?: number;
+  /** Key-scoped spend */
+  usage?: number;
+  usageDaily?: number;
+  usageWeekly?: number;
+  usageMonthly?: number;
+  /** Key limit */
+  limit?: number;
+  limitRemaining?: number;
+}
+
+export interface LatencyMeasure {
+  /** Response time in milliseconds */
+  ms: number;
+  /** Timestamp of measurement */
+  at: string;
+}
+
+export interface GpuProcess {
+  pid: number;
+  name: string;
+  vramMb: number;
+}
+
+export interface GpuInfo {
+  index: number;
+  name: string;
+  utilizationPct: number;
+  vramUsedMb: number;
+  vramTotalMb: number;
+  tempC: number;
+  powerW: number;
+  powerLimitW: number;
+  fanPct: number;
+  processes: GpuProcess[];
+}
+
+export interface ProviderStatusResult {
+  connectionId: string;
+  status: NodeStatus;
+  latencyMs: number;
+  timestamp: string;
+
+  // Local LLM fields
+  loadedModels?: LoadedModel[];
+  totalModelsInstalled?: number;
+  contextLength?: number;
+
+  // Cloud provider fields (OpenRouter)
+  credits?: CreditInfo;
+
+  // Agent/Memory fields
+  activeSessions?: number;
+  gatewayStatus?: string;
+  banks?: string[];
+  memoryHealth?: string;
+
+  // GPU node fields
+  gpus?: GpuInfo[];
+
+  // Generic fields
+  httpStatus?: number;
+  rawPayload?: unknown;
+
+  // Error info
+  error?: string;
+}
+
+// --- API Request/Response Types ---
+
+export interface StatusResponse {
+  nodes: ProviderStatusResult[];
+  summary: {
+    totalNodes: number;
+    onlineNodes: number;
+    degradedNodes: number;
+    offlineNodes: number;
+    totalLoadedModels: number;
+    totalVramBytes: number;
+    cloudBalance?: number;
+  };
+}
+
+export interface InferenceTestRequest {
+  connectionId: string;
+  model?: string;
+  prompt?: string;
+}
+
+export interface InferenceTestResponse {
+  success: boolean;
+  connectionId: string;
+  model?: string;
+  ttftMs?: number;
+  tokensPerSec?: number;
+  totalTokens?: number;
+  responseText?: string;
+  error?: string;
+}
+
+export interface UnloadModelRequest {
+  connectionId: string;
+  model: string;
+}
+
+export interface UnloadModelResponse {
+  success: boolean;
+  connectionId: string;
+  model: string;
+  error?: string;
+}
+
+// --- Connection CRUD types ---
+
+export interface ConnectionCreateRequest {
+  name: string;
+  type: ProviderType;
+  baseUrl: string;
+  apiKeyRef?: string | null;
+  category?: ConnectionCategory;
+  webUiUrl?: string | null;
+  connectsTo?: string[];
+  meta?: Record<string, unknown>;
+}
+
+export type ConnectionUpdateRequest = Partial<ConnectionCreateRequest> & {
+  enabled?: boolean;
+};
+
+// Masked connection for client display (never includes raw API keys)
+export interface MaskedConnection extends ConnectionConfig {
+  /** "env:VAR_NAME" or "***" if a local key is stored, or null */
+  apiKeyDisplay: string;
+}
+
+// --- Demo Mode Latency Seeds ---
+
+export interface LatencySeed {
+  connectionId: string;
+  values: number[];
+}
+
+// --- Adapter Interface ---
+
+export interface ProviderAdapter {
+  /** The provider type this adapter handles */
+  type: ProviderType;
+
+  /** Poll the provider for current status */
+  getStatus(config: ConnectionConfig): Promise<ProviderStatusResult>;
+
+  /** Optionally run a test inference (LLM providers only) */
+  testInference?(
+    config: ConnectionConfig,
+    model?: string,
+    prompt?: string,
+  ): Promise<InferenceTestResponse>;
+
+  /** Optionally unload a model (Ollama only) */
+  unloadModel?(
+    config: ConnectionConfig,
+    model: string,
+  ): Promise<UnloadModelResponse>;
+}
