@@ -14,6 +14,11 @@ Monitor local inference servers, cloud/hybrid routers, agent runtimes, GPU hosts
 
 ## Screenshots
 
+### Initial Setup
+Fresh-stack onboarding: add and probe connections before persisting them, with live status, re-test, and one-click launch.
+
+![Initial Setup](docs/initial-setup.png)
+
 ### Dashboard — Demo Mode
 The full instrument panel in Demo Mode: overview strip with loaded models and cloud balance, topology map with live telemetry panel, and provider-aware service cards with latency sparklines.
 
