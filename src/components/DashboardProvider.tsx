@@ -39,6 +39,27 @@ interface DashboardContextValue {
   unloadModel: (connectionId: string, model: string) => Promise<boolean>;
 }
 
+/** Thrown when a connection API call fails, carrying the server's error message */
+export class ConnectionApiError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConnectionApiError";
+  }
+}
+
+/** Parse a non-OK API response into a useful error message (server JSON or HTTP status) */
+async function toConnectionApiError(res: Response): Promise<ConnectionApiError> {
+  try {
+    const body = await res.json();
+    if (body && typeof body.error === "string") {
+      return new ConnectionApiError(body.error);
+    }
+  } catch {
+    // non-JSON body — fall through to status-based message
+  }
+  return new ConnectionApiError(`Request failed (${res.status} ${res.statusText || "error"})`);
+}
+
 const DashboardContext = createContext<DashboardContextValue | null>(null);
 
 export function useDashboard(): DashboardContextValue {
@@ -177,9 +198,12 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       });
-      if (res.ok) await refresh();
+      if (!res.ok) throw await toConnectionApiError(res);
+      // Refetch connections immediately so the sidebar updates even if
+      // the status poll is slow or skipped.
+      await fetchConnections();
     },
-    [refresh],
+    [fetchConnections],
   );
 
   const updateConnection = useCallback(
@@ -189,9 +213,10 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       });
-      if (res.ok) await refresh();
+      if (!res.ok) throw await toConnectionApiError(res);
+      await fetchConnections();
     },
-    [refresh],
+    [fetchConnections],
   );
 
   const deleteConnection = useCallback(
@@ -199,9 +224,10 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch(`/api/connections/${id}`, {
         method: "DELETE",
       });
-      if (res.ok) await refresh();
+      if (!res.ok) throw await toConnectionApiError(res);
+      await fetchConnections();
     },
-    [refresh],
+    [fetchConnections],
   );
 
   const testInference = useCallback(
@@ -227,7 +253,9 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({ connectionId, model }),
       });
       if (res.ok) {
-        setTimeout(fetchStatus, 500);
+        // Give the server a moment to persist, then refresh so the new
+        // node appears in the sidebar with live status.
+        setTimeout(refresh, 500);
         return true;
       }
       return false;

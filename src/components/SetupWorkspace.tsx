@@ -188,7 +188,9 @@ export function SetupWorkspace({ onExit, onEdit }: SetupWorkspaceProps) {
       setWebUiUrl("");
       setFormTest(null);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Failed to add");
+      setFormError(
+        err instanceof Error ? err.message : "Failed to add connection",
+      );
     } finally {
       setSaving(false);
     }
