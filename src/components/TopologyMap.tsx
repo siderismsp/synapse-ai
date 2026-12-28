@@ -62,16 +62,6 @@ const NODE_W = 170;
 const NODE_H = 44;
 const GRID = 20;
 
-/** Viewport bounds for the topology canvas */
-const TRANSLATE_EXTENT: [[number, number], [number, number]] = [
-  [-500, -500],
-  [2500, 1500],
-];
-const NODE_EXTENT: [[number, number], [number, number]] = [
-  [-450, -450],
-  [2450, 1450],
-];
-
 type NodePositionMap = Record<string, { x: number; y: number }>;
 
 function loadStoredPositions(): NodePositionMap {
@@ -452,7 +442,10 @@ function TopologyEditor({
 
   // Sync nodes from connections + live status.
   // Priority: server-saved position > localStorage drag > previous state > auto.
-  // Poll ticks only refresh `data` — positions are never overwritten.
+  // Poll ticks only refresh `data` — positions are never overwritten, and a
+  // node that is actively being dragged is left completely untouched so React
+  // Flow's internal drag updates keep rendering it under the cursor.
+  const draggingRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     const statusMap = new Map(
       (status?.nodes ?? []).map((n) => [n.connectionId, n.status]),
@@ -460,8 +453,11 @@ function TopologyEditor({
     setNodes((prev) => {
       const prevMap = new Map(prev.map((n) => [n.id, n]));
       const stored = loadStoredPositions();
+      const dragging = draggingRef.current;
       return connections.map((conn, i) => {
         const prevNode = prevMap.get(conn.id);
+        // Never fight the drag: keep the live node object mid-drag
+        if (prevNode && dragging.has(conn.id)) return prevNode;
         const position =
           conn.position ??
           stored[conn.id] ??
@@ -494,9 +490,16 @@ function TopologyEditor({
     });
   }, [connections, status, editMode, setNodes]);
 
-  // Persist dragged positions on drag stop (state + localStorage)
+  // Track in-flight drags so poll-driven syncs never remount dragged nodes
+  const onNodeDragStart = useCallback((_: unknown, node: Node) => {
+    draggingRef.current.add(node.id);
+  }, []);
+
+  // Persist dragged positions on drag stop (state + localStorage).
+  // Also clears the in-flight drag flag so later syncs can touch the node.
   const onNodeDragStop = useCallback(
     (_: unknown, node: Node) => {
+      draggingRef.current.delete(node.id);
       setNodes((prev) =>
         prev.map((n) => (n.id === node.id ? { ...n, position: node.position } : n)),
       );
@@ -676,6 +679,7 @@ function TopologyEditor({
         onEdgeClick={(_, edge) => {
           if (editMode) removeEdge(edge.id);
         }}
+        onNodeDragStart={onNodeDragStart}
         onNodeDragStop={onNodeDragStop}
         connectionLineComponent={SynapseConnectionLine}
         connectionMode={ConnectionMode.Loose}
@@ -684,8 +688,6 @@ function TopologyEditor({
           connection.source !== connection.target
         }
         autoPanOnNodeDrag={false}
-        translateExtent={TRANSLATE_EXTENT}
-        nodeExtent={NODE_EXTENT}
         nodesDraggable={editMode}
         nodesConnectable={editMode}
         elementsSelectable={editMode}
@@ -816,7 +818,7 @@ function TopologyMapInner({ onNodeClick }: TopologyMapProps) {
         </div>
       </div>
 
-      <div className={`h-[200px] lg:h-[280px] rounded-lg overflow-hidden ${editMode ? "topology-editing" : ""}`}>
+      <div className={`h-[320px] lg:h-[520px] rounded-lg overflow-hidden ${editMode ? "topology-editing" : ""}`}>
         <TopologyEditor
           connections={connections}
           editMode={editMode}
