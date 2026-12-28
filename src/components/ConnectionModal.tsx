@@ -205,9 +205,10 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
 
   return (
     <>
-      {/* Backdrop */}
+      {/* Backdrop (z above the DetailsDrawer at z-50 so the edit modal
+          opened from the drawer is never hidden behind it) */}
       <div
-        className="fixed inset-0 bg-black/50 z-40 modal-backdrop flex items-center justify-center"
+        className="fixed inset-0 bg-black/50 z-[60] modal-backdrop flex items-center justify-center"
         onMouseDown={(e) => {
           backdropPressRef.current = e.target;
         }}
