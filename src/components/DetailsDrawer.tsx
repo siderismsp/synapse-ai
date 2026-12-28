@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useDashboard } from "./DashboardProvider";
 import { Sparkline } from "./Sparkline";
-import type { ProviderStatusResult, GpuInfo } from "@/lib/types";
+import type { ProviderStatusResult, GpuInfo, ProxmoxStatus } from "@/lib/types";
 import { X, Play, Loader2, CheckCircle2, XCircle, ExternalLink, Pencil } from "lucide-react";
 import { Playground } from "./Playground";
 import { MemoryConstellation } from "./MemoryConstellation";
@@ -196,6 +196,9 @@ export function DetailsDrawer({
             <HindsightStatsPanel connectionId={connection.id} />
           )}
 
+          {/* Proxmox host + guest table */}
+          {nodeStatus?.proxmox && <ProxmoxDetailPanel status={nodeStatus.proxmox} />}
+
           {/* Status */}
           <div className="flex items-center gap-3">
             <div
@@ -364,6 +367,116 @@ export function DetailsDrawer({
         )}
       </div>
     </>
+  );
+}
+
+/** Full Proxmox host summary + VM/LXC table for the Inspect drawer */
+function ProxmoxDetailPanel({ status }: { status: ProxmoxStatus }) {
+  const guests = [...status.vms, ...status.lxcs].sort(
+    (a, b) => a.vmid - b.vmid,
+  );
+  const running = guests.filter((g) => g.status === "running").length;
+  const uptimeDays = Math.floor(status.uptimeSeconds / 86400);
+  const uptimeHours = Math.floor((status.uptimeSeconds % 86400) / 3600);
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between">
+        <h3 className="text-xs font-medium text-gray-400 uppercase tracking-wider">
+          Proxmox Host · {status.nodeName}
+        </h3>
+        <span className="telemetry text-[10px] text-gray-600">
+          up {uptimeDays}d {uptimeHours}h
+        </span>
+      </div>
+
+      {/* Host KPIs */}
+      <div className="grid grid-cols-3 gap-2">
+        <div className="surface-panel-elevated px-3 py-2 flex flex-col gap-0.5">
+          <span className="text-[9px] uppercase tracking-wider text-gray-600">CPU</span>
+          <span className="telemetry text-sm text-cyan">{status.cpuPercent}%</span>
+        </div>
+        <div className="surface-panel-elevated px-3 py-2 flex flex-col gap-0.5">
+          <span className="text-[9px] uppercase tracking-wider text-gray-600">Memory</span>
+          <span className="telemetry text-sm text-gray-200">
+            {status.memPercent}%
+            <span className="text-[10px] text-gray-500 ml-1">
+              {status.memUsedGb}/{status.memTotalGb}G
+            </span>
+          </span>
+        </div>
+        <div className="surface-panel-elevated px-3 py-2 flex flex-col gap-0.5">
+          <span className="text-[9px] uppercase tracking-wider text-gray-600">Guests</span>
+          <span className="telemetry text-sm text-emerald">
+            {running}
+            <span className="text-[10px] text-gray-500">/{guests.length} running</span>
+          </span>
+        </div>
+      </div>
+
+      {/* Guest table */}
+      <div className="rounded-lg border border-white/[0.06] overflow-hidden">
+        <table className="w-full text-[11px]">
+          <thead>
+            <tr className="bg-white/[0.03] text-gray-500">
+              <th className="text-left font-medium px-3 py-1.5">ID</th>
+              <th className="text-left font-medium px-3 py-1.5">Name</th>
+              <th className="text-left font-medium px-3 py-1.5">Type</th>
+              <th className="text-left font-medium px-3 py-1.5">Status</th>
+              <th className="text-right font-medium px-3 py-1.5">CPU</th>
+              <th className="text-right font-medium px-3 py-1.5">RAM</th>
+            </tr>
+          </thead>
+          <tbody>
+            {guests.length === 0 && (
+              <tr>
+                <td colSpan={6} className="px-3 py-3 text-center text-gray-600">
+                  No guests
+                </td>
+              </tr>
+            )}
+            {guests.map((g) => (
+              <tr key={`${g.type}-${g.vmid}`} className="border-t border-white/[0.04]">
+                <td className="px-3 py-1.5 telemetry text-gray-400">{g.vmid}</td>
+                <td className="px-3 py-1.5 text-gray-200 truncate max-w-[160px]">{g.name}</td>
+                <td className="px-3 py-1.5">
+                  <span
+                    className={`text-[9px] px-1.5 py-0.5 rounded border ${
+                      g.type === "vm"
+                        ? "text-cyan/70 border-cyan/20 bg-cyan/5"
+                        : "text-violet/70 border-violet/20 bg-violet/5"
+                    }`}
+                  >
+                    {g.type === "vm" ? "VM" : "CT"}
+                  </span>
+                </td>
+                <td className="px-3 py-1.5">
+                  <span
+                    className={`inline-flex items-center gap-1 ${
+                      g.status === "running" ? "text-emerald" : "text-gray-500"
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        g.status === "running" ? "bg-emerald" : "bg-gray-600"
+                      }`}
+                    />
+                    {g.status}
+                  </span>
+                </td>
+                <td className="px-3 py-1.5 text-right telemetry text-gray-300">{g.cpu}%</td>
+                <td className="px-3 py-1.5 text-right telemetry text-gray-400">
+                  {(g.mem / 1024 ** 3).toFixed(1)}G
+                  {g.maxmem > 0 && (
+                    <span className="text-gray-600">/{(g.maxmem / 1024 ** 3).toFixed(0)}G</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 

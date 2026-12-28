@@ -203,6 +203,9 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
             node.gpus.reduce((sum, g) => sum + g.utilizationPct, 0) /
             node.gpus.length;
           value = Math.round(avg);
+        } else if (node.proxmox) {
+          // Proxmox cards sparkline HOST CPU, not ping latency
+          value = node.proxmox.cpuPercent;
         } else {
           value = Math.round(node.latencyMs);
         }

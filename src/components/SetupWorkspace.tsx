@@ -69,6 +69,12 @@ const PROVIDER_PRESETS: {
     defaultUrl: "http://localhost:9401",
   },
   {
+    type: "proxmox",
+    label: "Proxmox VE",
+    category: "server",
+    defaultUrl: "https://192.168.188.188:8006",
+  },
+  {
     type: "generic",
     label: "Generic HTTP",
     category: "generic",
@@ -83,6 +89,7 @@ const TYPE_BADGE: Record<ProviderType, string> = {
   hermes: "text-indigo border-indigo/30 bg-indigo/10",
   hindsight: "text-indigo border-indigo/30 bg-indigo/10",
   "gpu-node": "text-emerald border-emerald/30 bg-emerald/10",
+  proxmox: "text-amber border-amber/30 bg-amber/10",
   generic: "text-gray-400 border-white/10 bg-white/[0.04]",
 };
 
@@ -351,8 +358,9 @@ export function SetupWorkspace({ onExit, onEdit }: SetupWorkspaceProps) {
               className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm telemetry text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-cyan/40"
             />
             <p className="text-[10px] text-gray-600">
-              Use &quot;env:VAR_NAME&quot; to reference an environment variable — raw
-              keys never reach the browser.
+              {type === "proxmox"
+                ? "Format: env:PROXMOX_TOKEN — token value as user@realm!tokenid=secret"
+                : 'Use "env:VAR_NAME" to reference an environment variable — raw keys never reach the browser.'}
             </p>
           </div>
 

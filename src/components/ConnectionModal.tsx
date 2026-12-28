@@ -54,6 +54,12 @@ const PROVIDER_PRESETS: {
     defaultUrl: "http://localhost:9401",
   },
   {
+    type: "proxmox",
+    label: "Proxmox VE",
+    category: "server",
+    defaultUrl: "https://192.168.188.188:8006",
+  },
+  {
     type: "generic",
     label: "Generic HTTP",
     category: "generic",
@@ -240,7 +246,9 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
                 className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-cyan/40 telemetry"
               />
               <p className="text-[10px] text-gray-600 mt-1">
-                Use &quot;env:VAR_NAME&quot; to reference an environment variable
+                {type === "proxmox"
+                  ? 'Format: env:PROXMOX_TOKEN — token value as user@realm!tokenid=secret'
+                  : 'Use "env:VAR_NAME" to reference an environment variable'}
               </p>
             </div>
 

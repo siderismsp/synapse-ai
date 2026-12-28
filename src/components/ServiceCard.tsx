@@ -24,6 +24,7 @@ import {
   Copy,
   Check,
   Play,
+  Server,
 } from "lucide-react";
 
 const CATEGORY_ICONS: Record<string, React.ReactNode> = {
@@ -32,6 +33,7 @@ const CATEGORY_ICONS: Record<string, React.ReactNode> = {
   agent: <Bot size={16} />,
   memory: <Database size={16} />,
   gpu: <Monitor size={16} />,
+  server: <Server size={16} />,
   generic: <Globe size={16} />,
 };
 
@@ -41,6 +43,7 @@ const CATEGORY_COLORS: Record<string, string> = {
   agent: "text-indigo",
   memory: "text-indigo",
   gpu: "text-emerald",
+  server: "text-amber",
   generic: "text-gray-400",
 };
 
@@ -50,6 +53,7 @@ const CATEGORY_BADGE_BG: Record<string, string> = {
   agent: "bg-indigo/10 text-indigo/80 border-indigo/20",
   memory: "bg-indigo/10 text-indigo/80 border-indigo/20",
   gpu: "bg-emerald/10 text-emerald/80 border-emerald/20",
+  server: "bg-amber/10 text-amber/80 border-amber/20",
   generic: "bg-gray-500/10 text-gray-400 border-gray-500/20",
 };
 
@@ -265,20 +269,33 @@ function MetricSparkline({
   }
 
   // GPU nodes contribute combined average load (%) to the rolling history,
-  // so label and unit switch accordingly.
+  // so label and unit switch accordingly. Proxmox nodes contribute host CPU.
+  const isGpu = connection.category === "gpu";
+  const isProxmox = connection.type === "proxmox";
   const latest = latency.length > 0 ? latency[latency.length - 1] : null;
 
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between">
         <span className="text-[9px] uppercase tracking-wider text-gray-600">
-          Latency
+          {isProxmox ? "Host CPU" : isGpu ? "GPU Load" : "Latency"}
         </span>
         <span className="telemetry text-[10px] text-gray-400">
-          {latest != null ? `${latest}ms` : "—"}
+          {latest != null
+            ? isProxmox
+              ? `${latest}%`
+              : isGpu
+                ? `${latest}%`
+                : `${latest}ms`
+            : "—"}
         </span>
       </div>
-      <Sparkline data={latency} color={color} height={28} />
+      <Sparkline
+        data={latency}
+        color={color}
+        height={28}
+        yRange={isProxmox ? [0, 100] : undefined}
+      />
     </div>
   );
 }
@@ -420,6 +437,96 @@ function CopyButton({ text, title }: { text: string; title: string }) {
   );
 }
 
+/** Format uptime seconds as "12d 4h" / "3h 12m" / "45m" */
+function formatUptime(seconds: number): string {
+  const d = Math.floor(seconds / 86400);
+  const h = Math.floor((seconds % 86400) / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m`;
+}
+
+function memBarColor(pct: number): string {
+  if (pct >= 90) return "linear-gradient(90deg, #FB7185, #F43F5E)";
+  if (pct >= 75) return "linear-gradient(90deg, #FBBF24, #F59E0B)";
+  return "linear-gradient(90deg, #22D3EE, #06B6D4)";
+}
+
+/** Proxmox card body: memory bar, guest counts, compact running-guest list */
+function ProxmoxCompactPanel({ nodeStatus }: { nodeStatus: ProviderStatusResult }) {
+  const px = nodeStatus.proxmox;
+  if (!px) {
+    return <div className="text-xs text-gray-600 telemetry">Waiting for data…</div>;
+  }
+
+  const runningVms = px.vms.filter((g) => g.status === "running");
+  const runningLxcs = px.lxcs.filter((g) => g.status === "running");
+  const guests = [...runningVms, ...runningLxcs].sort((a, b) => a.vmid - b.vmid);
+
+  return (
+    <div className="flex flex-col gap-2">
+      {/* Memory bar */}
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center justify-between">
+          <span className="text-[9px] uppercase tracking-wider text-gray-600">
+            Memory
+          </span>
+          <span className="telemetry text-[10px] text-gray-400">
+            {px.memUsedGb} / {px.memTotalGb} GB
+          </span>
+        </div>
+        <div className="h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+          <div
+            className="h-full rounded-full transition-all duration-500"
+            style={{
+              width: `${Math.min(px.memPercent, 100)}%`,
+              background: memBarColor(px.memPercent),
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Guest summary */}
+      <div className="flex items-center justify-between text-[10px] telemetry">
+        <span className="text-gray-400">
+          {runningVms.length}/{px.vms.length} VMs · {runningLxcs.length}/{px.lxcs.length} LXCs
+        </span>
+        <span className="text-gray-600" title={`Node ${px.nodeName} uptime`}>
+          up {formatUptime(px.uptimeSeconds)}
+        </span>
+      </div>
+
+      {/* Compact running guest list */}
+      <div className="flex flex-col gap-1 max-h-[88px] overflow-y-auto custom-scroll -mr-1 pr-1">
+        {guests.length === 0 && (
+          <span className="text-[10px] text-gray-600">No running guests</span>
+        )}
+        {guests.map((g) => (
+          <div key={`${g.type}-${g.vmid}`} className="flex items-center gap-1.5">
+            <Circle size={5} className="bg-emerald shrink-0" fill="currentColor" />
+            <span className="text-[10px] text-gray-300 truncate flex-1 telemetry">
+              {g.name}
+            </span>
+            <span
+              className={`text-[8px] px-1 rounded border ${
+                g.type === "vm"
+                  ? "text-cyan/70 border-cyan/20 bg-cyan/5"
+                  : "text-violet/70 border-violet/20 bg-violet/5"
+              }`}
+            >
+              {g.type === "vm" ? "VM" : "CT"}
+            </span>
+            <span className="telemetry text-[9px] text-gray-500 w-7 text-right">
+              {g.cpu}%
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function TelemetryBlock({
   connection,
   nodeStatus,
@@ -446,6 +553,11 @@ function TelemetryBlock({
     return (
       <HindsightCompactPanel connectionId={connection.id} />
     );
+  }
+
+  // Proxmox VE host card: CPU sparkline + memory bar + guest summary
+  if (connection.type === "proxmox") {
+    return <ProxmoxCompactPanel nodeStatus={nodeStatus} />;
   }
 
   // Local LLM cards (local-engine template)

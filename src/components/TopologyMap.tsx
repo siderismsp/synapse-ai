@@ -41,6 +41,7 @@ const CATEGORY_COLORS: Record<string, string> = {
   agent: "#818CF8",
   memory: "#818CF8",
   gpu: "#34D399",
+  server: "#FBBF24",
   generic: "#94A3B8",
 };
 

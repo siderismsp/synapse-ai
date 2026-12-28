@@ -34,12 +34,16 @@ export function useActivityFeed(): ActivityFeed {
   const {
     activity,
     connections,
+    status,
     logActivity,
     clearActivity,
   } = useDashboard();
 
   const seenMemoriesRef = useRef<Set<string>>(new Set());
   const memorySeededRef = useRef(false);
+  // Proxmox guest state (running/stopped transitions) + host CPU throttle
+  const pveGuestStateRef = useRef<Map<string, string> | null>(null);
+  const pveCpuSpikeRef = useRef(0);
 
   // Map connection id → display name for local-action events
   const nameByIdRef = useRef<Map<string, string>>(new Map());
@@ -106,6 +110,52 @@ export function useActivityFeed(): ActivityFeed {
       clearInterval(timer);
     };
   }, [connections, logActivity]);
+
+  // --- Proxmox guest + host activity ---
+  useEffect(() => {
+    if (!status || !Array.isArray(status.nodes)) return;
+    for (const node of status.nodes) {
+      const px = node.proxmox;
+      if (!px) continue;
+      const name =
+        nameByIdRef.current.get(node.connectionId) ?? px.nodeName ?? node.connectionId;
+
+      // Guest running <-> stopped transitions
+      const prev = pveGuestStateRef.current ?? new Map<string, string>();
+      const now = new Map<string, string>();
+      for (const g of [...px.vms, ...px.lxcs]) {
+        const key = `${g.type}-${g.vmid}`;
+        now.set(key, g.status);
+        const before = prev.get(key);
+        if (before && before !== g.status) {
+          const kind = g.type === "vm" ? "VM" : "LXC";
+          logActivity({
+            category: "health",
+            connectionId: node.connectionId,
+            nodeLabel: name,
+            message:
+              g.status === "running"
+                ? `${kind} ${g.name} started`
+                : g.status === "stopped"
+                  ? `${kind} ${g.name} stopped`
+                  : `${kind} ${g.name} ${g.status}`,
+          });
+        }
+      }
+      pveGuestStateRef.current = now;
+
+      // Host CPU sustained above 85% (throttled to one event per 5 min)
+      if (px.cpuPercent > 85 && Date.now() - pveCpuSpikeRef.current > 300_000) {
+        pveCpuSpikeRef.current = Date.now();
+        logActivity({
+          category: "health",
+          connectionId: node.connectionId,
+          nodeLabel: name,
+          message: `Host CPU high: ${px.cpuPercent}% on ${px.nodeName}`,
+        });
+      }
+    }
+  }, [status, logActivity]);
 
   const emit = (event: EmitActivity) => {
     logActivity({

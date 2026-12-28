@@ -11,6 +11,7 @@ export type ProviderType =
   | "hermes"
   | "hindsight"
   | "gpu-node"
+  | "proxmox"
   | "generic";
 
 export type ConnectionCategory =
@@ -19,6 +20,7 @@ export type ConnectionCategory =
   | "agent"
   | "memory"
   | "gpu"
+  | "server"
   | "generic";
 
 export interface ConnectionConfig {
@@ -105,6 +107,29 @@ export interface GpuInfo {
   processes: GpuProcess[];
 }
 
+/** A Proxmox guest (VM or LXC container) */
+export interface ProxmoxGuest {
+  vmid: number;
+  name: string;
+  status: string;
+  cpu: number;
+  mem: number;
+  maxmem: number;
+  type: "vm" | "ct";
+}
+
+/** Normalized Proxmox VE host status (from /api/proxmox/[id]) */
+export interface ProxmoxStatus {
+  nodeName: string;
+  cpuPercent: number;
+  memUsedGb: number;
+  memTotalGb: number;
+  memPercent: number;
+  uptimeSeconds: number;
+  vms: ProxmoxGuest[];
+  lxcs: ProxmoxGuest[];
+}
+
 export interface ProviderStatusResult {
   connectionId: string;
   status: NodeStatus;
@@ -127,6 +152,9 @@ export interface ProviderStatusResult {
 
   // GPU node fields
   gpus?: GpuInfo[];
+
+  // Proxmox VE host fields
+  proxmox?: ProxmoxStatus;
 
   // Generic fields
   httpStatus?: number;
