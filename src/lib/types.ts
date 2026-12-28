@@ -55,10 +55,12 @@ export interface ConnectionsFile {
 
 // --- Services watchlist (custom HTTP/HTTPS endpoint monitoring) ---
 
+export type ServiceProtocol = "http" | "https" | "tcp" | "udp";
+
 export interface ServiceEndpoint {
   id: string;
   name: string;
-  protocol: "http" | "https";
+  protocol: ServiceProtocol;
   host: string;
   port: number;
   /** Health check path, default "/" */

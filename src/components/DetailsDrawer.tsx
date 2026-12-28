@@ -9,6 +9,7 @@ import type {
   ProxmoxStatus,
   MaskedConnection,
   ServiceEndpoint,
+  ServiceProtocol,
 } from "@/lib/types";
 import {
   X,
@@ -404,7 +405,7 @@ const SERVICE_DOT: Record<string, string> = {
 interface EndpointDraft {
   id: string;
   name: string;
-  protocol: "http" | "https";
+  protocol: ServiceProtocol;
   host: string;
   port: string;
   path: string;
@@ -458,13 +459,14 @@ function ServicesManager({
       return;
     }
     setFormError(null);
+    const isHttp = draft.protocol === "http" || draft.protocol === "https";
     const ep: ServiceEndpoint = {
       id: draft.id,
       name: draft.name.trim(),
       protocol: draft.protocol,
       host: draft.host.trim(),
       port,
-      ...(draft.path.trim() && { path: draft.path.trim() }),
+      ...(isHttp && draft.path.trim() && { path: draft.path.trim() }),
       ...(draft.slowThresholdMs.trim() && {
         slowThresholdMs: parseInt(draft.slowThresholdMs, 10) || 500,
       }),
@@ -528,15 +530,21 @@ function ServicesManager({
                 <tr key={ep.id} className="border-t border-white/[0.04]">
                   <td className="px-3 py-1.5 text-gray-200">{ep.name}</td>
                   <td className="px-3 py-1.5">
-                    <a
-                      href={`${ep.protocol}://${ep.host}:${ep.port}${ep.path ?? "/"}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="telemetry text-gray-400 hover:text-cyan transition-colors truncate block max-w-[220px]"
-                    >
-                      {ep.protocol}://{ep.host}:{ep.port}
-                      {ep.path ?? "/"}
-                    </a>
+                    {(ep.protocol === "http" || ep.protocol === "https") ? (
+                      <a
+                        href={`${ep.protocol}://${ep.host}:${ep.port}${ep.path ?? "/"}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="telemetry text-gray-400 hover:text-cyan transition-colors truncate block max-w-[220px]"
+                      >
+                        {ep.protocol}://{ep.host}:{ep.port}
+                        {ep.path ?? "/"}
+                      </a>
+                    ) : (
+                      <span className="telemetry text-gray-400 truncate block max-w-[220px]">
+                        {ep.protocol}://{ep.host}:{ep.port}
+                      </span>
+                    )}
                   </td>
                   <td className="px-3 py-1.5">
                     <span
@@ -619,12 +627,14 @@ function ServicesManager({
               <select
                 value={draft.protocol}
                 onChange={(e) =>
-                  setDraft({ ...draft, protocol: e.target.value as "http" | "https" })
+                  setDraft({ ...draft, protocol: e.target.value as ServiceProtocol })
                 }
                 className="px-2 py-1.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-xs text-gray-200 focus:outline-none focus:border-cyan/40"
               >
                 <option value="http">http</option>
                 <option value="https">https</option>
+                <option value="tcp">tcp</option>
+                <option value="udp">udp</option>
               </select>
               <input
                 value={draft.host}
@@ -645,6 +655,7 @@ function ServicesManager({
               onChange={(e) => setDraft({ ...draft, path: e.target.value })}
               placeholder="Health path (e.g. /health)"
               className="px-2.5 py-1.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-xs telemetry text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-cyan/40"
+              disabled={draft.protocol === "tcp" || draft.protocol === "udp"}
             />
             <input
               value={draft.slowThresholdMs}

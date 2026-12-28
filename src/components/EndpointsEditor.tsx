@@ -2,13 +2,13 @@
 
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import type { ServiceEndpoint } from "@/lib/types";
+import type { ServiceEndpoint, ServiceProtocol } from "@/lib/types";
 
 /** Draft row for the inline endpoints editor (port kept as string) */
 export interface EndpointDraft {
   id: string;
   name: string;
-  protocol: "http" | "https";
+  protocol: ServiceProtocol;
   host: string;
   port: string;
   path: string;
@@ -95,13 +95,15 @@ export function EndpointsEditor({
             <select
               value={d.protocol}
               onChange={(e) =>
-                update(d.id, { protocol: e.target.value as "http" | "https" })
+                update(d.id, { protocol: e.target.value as ServiceProtocol })
               }
               className="px-1.5 py-1.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-xs text-gray-200 focus:outline-none focus:border-cyan/40"
               title="Protocol"
             >
               <option value="http">http</option>
               <option value="https">https</option>
+              <option value="tcp">tcp</option>
+              <option value="udp">udp</option>
             </select>
             <input
               value={d.host}
@@ -116,13 +118,15 @@ export function EndpointsEditor({
               inputMode="numeric"
               className={`${inputCls} w-14 telemetry`}
             />
-            <input
-              value={d.path}
-              onChange={(e) => update(d.id, { path: e.target.value })}
-              placeholder="/"
-              className={`${inputCls} w-14 telemetry`}
-              title="Health check path"
-            />
+            {(d.protocol === "http" || d.protocol === "https") && (
+              <input
+                value={d.path}
+                onChange={(e) => update(d.id, { path: e.target.value })}
+                placeholder="/"
+                className={`${inputCls} w-14 telemetry`}
+                title="Health check path"
+              />
+            )}
             <button
               type="button"
               onClick={() => onChange(endpoints.filter((x) => x.id !== d.id))}

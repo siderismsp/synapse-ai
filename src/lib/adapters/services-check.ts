@@ -1,4 +1,7 @@
 import type { ServiceEndpoint, ServiceEndpointResult } from "../types";
+import net from "net";
+import dgram from "dgram";
+import dns from "dns";
 
 /** Shared undici dispatcher for self-signed certs, scoped to services checks */
 let insecureDispatcher: unknown = null;
@@ -23,15 +26,100 @@ export function endpointUrl(ep: ServiceEndpoint): string {
 }
 
 /**
+ * Raw TCP connect probe (no data sent — strictly read-only).
+ * Resolves via DNS first so both IP literals and hostnames work.
+ */
+function checkTcp(ep: ServiceEndpoint, timeoutMs: number): Promise<ServiceEndpointResult> {
+  return new Promise((resolve) => {
+    const started = performance.now();
+    const checkedAt = new Date().toISOString();
+    const finish = (status: ServiceEndpointResult["status"], latencyMs: number | null) =>
+      resolve({ id: ep.id, name: ep.name, status, latencyMs, statusCode: null, checkedAt });
+
+    const threshold = ep.slowThresholdMs ?? 500;
+    dns.lookup(ep.host, (err, address) => {
+      if (err) return finish("red", null);
+      const socket = net.createConnection({ host: address, port: ep.port });
+      const timer = setTimeout(() => {
+        socket.destroy();
+        finish("red", null);
+      }, timeoutMs);
+      socket.once("connect", () => {
+        clearTimeout(timer);
+        const latencyMs = Math.round(performance.now() - started);
+        socket.destroy();
+        finish(latencyMs <= threshold ? "green" : "yellow", latencyMs);
+      });
+      socket.once("error", () => {
+        clearTimeout(timer);
+        socket.destroy();
+        finish("red", null);
+      });
+    });
+  });
+}
+
+/**
+ * UDP probe: send one empty datagram and wait briefly for ICMP
+ * port-unreachable. No response within the window is treated as
+ * open (typical for services that don't echo), same heuristic as
+ * common port scanners.
+ */
+function checkUdp(ep: ServiceEndpoint, timeoutMs: number): Promise<ServiceEndpointResult> {
+  return new Promise((resolve) => {
+    const started = performance.now();
+    const checkedAt = new Date().toISOString();
+    const finish = (status: ServiceEndpointResult["status"], latencyMs: number | null) =>
+      resolve({ id: ep.id, name: ep.name, status, latencyMs, statusCode: null, checkedAt });
+
+    const threshold = ep.slowThresholdMs ?? 500;
+    dns.lookup(ep.host, (err, address) => {
+      if (err) return finish("red", null);
+      const socket = dgram.createSocket("udp4");
+      const timer = setTimeout(() => {
+        socket.close();
+        const latencyMs = Math.round(performance.now() - started);
+        finish(latencyMs <= threshold ? "green" : "yellow", latencyMs);
+      }, timeoutMs);
+      socket.once("error", () => {
+        // ICMP port unreachable → closed
+        clearTimeout(timer);
+        socket.close();
+        finish("red", null);
+      });
+      socket.once("message", () => {
+        clearTimeout(timer);
+        const latencyMs = Math.round(performance.now() - started);
+        socket.close();
+        finish(latencyMs <= threshold ? "green" : "yellow", latencyMs);
+      });
+      socket.connect(ep.port, address);
+      // One empty datagram — some services reply, most stay silent
+      try {
+        socket.send(Buffer.alloc(0), 0, 0, ep.port, address);
+      } catch {
+        clearTimeout(timer);
+        socket.close();
+        finish("red", null);
+      }
+    });
+  });
+}
+
+/**
  * STRICTLY read-only GET health check for one endpoint.
  * green:  HTTP 200–399 and latency <= slowThresholdMs
  * yellow: reachable but latency > threshold OR HTTP 401/403
  * red:    timeout, connection refused, or HTTP 5xx
+ * tcp/udp: open port within threshold → green/yellow, else red
  */
 export async function checkEndpoint(
   ep: ServiceEndpoint,
   timeoutMs = 3000,
 ): Promise<ServiceEndpointResult> {
+  if (ep.protocol === "tcp") return checkTcp(ep, timeoutMs);
+  if (ep.protocol === "udp") return checkUdp(ep, timeoutMs);
+
   const threshold = ep.slowThresholdMs ?? 500;
   const started = performance.now();
   const controller = new AbortController();

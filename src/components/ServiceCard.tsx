@@ -831,40 +831,56 @@ function ServicesCompactPanel({
                 onCancel={() => setEditingId(null)}
               />
             ) : (
-              <a
-                href={`${ep.protocol}://${ep.host}:${ep.port}${ep.path ?? "/"}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group/row flex items-center gap-1.5 px-1.5 py-1 rounded-md hover:bg-white/[0.04] transition-colors"
-                title={tooltip}
-              >
-                <Circle
-                  size={6}
-                  className={`${SERVICE_STATUS_DOT[status]} shrink-0 ${status === "red" ? "" : "led-pulse"}`}
-                  fill="currentColor"
-                />
-                <span className="text-[11px] text-gray-200 truncate max-w-[90px]">
-                  {ep.name}
-                </span>
-                <span className="telemetry text-[9px] text-gray-600 truncate flex-1">
-                  {ep.host}:{ep.port}
-                </span>
-                <MiniEndpointSpark data={history} color={SERVICE_STATUS_COLOR[status]} />
-                <span className="telemetry text-[9px] text-gray-500 w-10 text-right shrink-0">
-                  {latencyText}
-                </span>
-                <button
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setEditingId(ep.id);
-                  }}
-                  className="p-0.5 rounded text-gray-700 hover:text-gray-300 hover:bg-white/[0.06] opacity-0 group-hover/row:opacity-100 transition-all shrink-0"
-                  title="Quick edit endpoint"
-                >
-                  <Pencil size={9} />
-                </button>
-              </a>
+              (() => {
+                const isHttp = ep.protocol === "http" || ep.protocol === "https";
+                const rowInner = (
+                  <>
+                    <Circle
+                      size={6}
+                      className={`${SERVICE_STATUS_DOT[status]} shrink-0 ${status === "red" ? "" : "led-pulse"}`}
+                      fill="currentColor"
+                    />
+                    <span className="text-[11px] text-gray-200 truncate max-w-[90px]">
+                      {ep.name}
+                    </span>
+                    <span className="telemetry text-[9px] text-gray-600 truncate flex-1">
+                      {ep.host}:{ep.port}
+                    </span>
+                    <MiniEndpointSpark data={history} color={SERVICE_STATUS_COLOR[status]} />
+                    <span className="telemetry text-[9px] text-gray-500 w-10 text-right shrink-0">
+                      {latencyText}
+                    </span>
+                    <button
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setEditingId(ep.id);
+                      }}
+                      className="p-0.5 rounded text-gray-700 hover:text-gray-300 hover:bg-white/[0.06] opacity-0 group-hover/row:opacity-100 transition-all shrink-0"
+                      title="Quick edit endpoint"
+                    >
+                      <Pencil size={9} />
+                    </button>
+                  </>
+                );
+                const rowCls =
+                  "group/row flex items-center gap-1.5 px-1.5 py-1 rounded-md hover:bg-white/[0.04] transition-colors";
+                return isHttp ? (
+                  <a
+                    href={`${ep.protocol}://${ep.host}:${ep.port}${ep.path ?? "/"}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={rowCls}
+                    title={tooltip}
+                  >
+                    {rowInner}
+                  </a>
+                ) : (
+                  <div className={rowCls} title={tooltip}>
+                    {rowInner}
+                  </div>
+                );
+              })()
             )}
           </div>
         );
