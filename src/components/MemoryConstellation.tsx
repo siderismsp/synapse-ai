@@ -161,6 +161,9 @@ export function MemoryConstellation({
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
 
+  // Ambient rotation state (radians; smoothed velocity for ease in/out)
+  const rotationRef = useRef({ angle: 0, velocity: 0 });
+
   // --- Render + simulation loop ---
   useEffect(() => {
     if (!layout) return;
@@ -171,6 +174,7 @@ export function MemoryConstellation({
     const dpr = window.devicePixelRatio || 1;
     let raf = 0;
     let simSteps = 0; // cool-down: stop simulating after layout settles
+    let lastFrame = performance.now();
 
     const resize = () => {
       const w = container.clientWidth;
@@ -194,6 +198,29 @@ export function MemoryConstellation({
       if (!ctx) return;
       const w = canvas.width / dpr;
       const h = canvas.height / dpr;
+
+      // --- Delta time (clamped so tab-switches don't cause jumps) ---
+      const now = performance.now();
+      const dt = Math.min((now - lastFrame) / 1000, 0.1); // seconds, max 100ms
+      lastFrame = now;
+
+      // --- Ambient rotation ---
+      // Target velocity: ~0.05 rad/s when rotating, 0 when paused.
+      // Smart pause: dragging, hovering, or selecting suppresses rotation
+      // in interactive mode; the Pause/Play button toggles it explicitly.
+      const tabHidden = document.hidden;
+      const interacting =
+        mode === "interactive" &&
+        (dragRef.current.dragging ||
+          hoveredRef.current !== null ||
+          selectedRef.current !== null);
+      const rotationEnabled =
+        !tabHidden && !reducedMotion && !(mode === "interactive" && pausedRef.current) && !interacting;
+      const targetVelocity = rotationEnabled ? 0.05 : 0;
+      // Smooth ease toward target (exponential approach, ~0.5s time constant)
+      const rot = rotationRef.current;
+      rot.velocity += (targetVelocity - rot.velocity) * Math.min(1, dt * 2);
+      rot.angle += rot.velocity * dt;
 
       // --- Simulation step (skip when paused or settled) ---
       const settleThreshold = mode === "compact" ? 120 : 400;
@@ -297,10 +324,37 @@ export function MemoryConstellation({
       }
 
       // --- Draw ---
+      // Rotation is applied around the graph's visual center so both modes
+      // orbit consistently. The angle updates even while eased to 0 so the
+      // transform stays continuous.
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       ctx.translate(ox, oy);
       ctx.scale(scale, scale);
+
+      // Compute rotated position for a world point
+      const cosA = Math.cos(rot.angle);
+      const sinA = Math.sin(rot.angle);
+      // Center of rotation: graph centroid in world space
+      let cxWorld = 0;
+      let cyWorld = 0;
+      for (const n of l.nodes) {
+        cxWorld += n.x;
+        cyWorld += n.y;
+      }
+      cxWorld /= l.nodes.length;
+      cyWorld /= l.nodes.length;
+
+      // Rotate each node's effective position (we rotate the coordinate
+      // frame rather than mutating node.x/y so physics stays untouched)
+      const rx = (x: number, y: number): [number, number] => {
+        const dx = x - cxWorld;
+        const dy = y - cyWorld;
+        return [
+          cxWorld + dx * cosA - dy * sinA,
+          cyWorld + dx * sinA + dy * cosA,
+        ];
+      };
 
       const hoverIdx = hoveredRef.current;
       const selIdx =
@@ -318,6 +372,11 @@ export function MemoryConstellation({
         }
       }
 
+      // Skip the trig entirely when rotation is effectively idle
+      const rotating = Math.abs(rot.velocity) > 0.0005;
+      const px = (x: number, y: number): [number, number] =>
+        rotating ? rx(x, y) : [x, y];
+
       ctx.lineWidth = 0.5 / scale;
       for (const e of l.edges) {
         const na = l.nodes[e.a];
@@ -333,9 +392,11 @@ export function MemoryConstellation({
         } else {
           ctx.strokeStyle = "rgba(37, 99, 235, 0.05)";
         }
+        const [ax, ay] = px(na.x, na.y);
+        const [bx, by] = px(nb.x, nb.y);
         ctx.beginPath();
-        ctx.moveTo(na.x, na.y);
-        ctx.lineTo(nb.x, nb.y);
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
         ctx.stroke();
       }
 
@@ -343,6 +404,7 @@ export function MemoryConstellation({
       const [minR, maxR] = mode === "compact" ? [1.5, 3] : [2, 4.5];
       for (let i = 0; i < l.nodes.length; i++) {
         const n = l.nodes[i];
+        const [nx, ny] = px(n.x, n.y);
         const t = n.degree / l.maxDegree;
         const radius = minR + t * (maxR - minR);
         const { r, g, b } = degreeColor(t);
@@ -354,13 +416,13 @@ export function MemoryConstellation({
         // Very subtle soft outer glow for well-connected nodes
         if (!dimmed && (t > 0.4 || i === highlightIdx)) {
           ctx.beginPath();
-          ctx.arc(n.x, n.y, radius * 2.2, 0, Math.PI * 2);
+          ctx.arc(nx, ny, radius * 2.2, 0, Math.PI * 2);
           ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.06)`;
           ctx.fill();
         }
 
         ctx.beginPath();
-        ctx.arc(n.x, n.y, radius, 0, Math.PI * 2);
+        ctx.arc(nx, ny, radius, 0, Math.PI * 2);
         ctx.fillStyle = dimmed
           ? `rgba(${r}, ${g}, ${b}, 0.15)`
           : `rgb(${r}, ${g}, ${b})`;
@@ -368,7 +430,7 @@ export function MemoryConstellation({
 
         if (i === highlightIdx) {
           ctx.beginPath();
-          ctx.arc(n.x, n.y, radius + 2 / scale, 0, Math.PI * 2);
+          ctx.arc(nx, ny, radius + 2 / scale, 0, Math.PI * 2);
           ctx.strokeStyle = "rgba(96, 165, 250, 0.7)";
           ctx.lineWidth = Math.max(1, 1.2 / scale);
           ctx.stroke();
@@ -404,11 +466,27 @@ export function MemoryConstellation({
       if (!l) return null;
       const v = viewRef.current;
       const hitRadius = Math.max(8, 10 / v.scale);
+      // Invert the current rotation so hit-testing matches what's drawn
+      const rot = rotationRef.current;
+      let cx = 0;
+      let cy = 0;
+      for (const n of l.nodes) {
+        cx += n.x;
+        cy += n.y;
+      }
+      cx /= l.nodes.length;
+      cy /= l.nodes.length;
+      const cosA = Math.cos(-rot.angle);
+      const sinA = Math.sin(-rot.angle);
+      const dx0 = wx - cx;
+      const dy0 = wy - cy;
+      const ux = cx + dx0 * cosA - dy0 * sinA;
+      const uy = cy + dx0 * sinA + dy0 * cosA;
       let best: number | null = null;
       let bestDist = hitRadius * hitRadius;
       for (let i = 0; i < l.nodes.length; i++) {
-        const dx = l.nodes[i].x - wx;
-        const dy = l.nodes[i].y - wy;
+        const dx = l.nodes[i].x - ux;
+        const dy = l.nodes[i].y - uy;
         const d2 = dx * dx + dy * dy;
         if (d2 < bestDist) {
           bestDist = d2;
@@ -515,7 +593,7 @@ export function MemoryConstellation({
             <button
               onClick={() => setPaused((p) => !p)}
               className="p-1.5 rounded-md bg-[#11141D]/80 border border-white/[0.08] text-gray-400 hover:text-gray-200 transition-colors"
-              title={paused ? "Resume simulation" : "Pause simulation"}
+              title={paused ? "Resume rotation" : "Pause rotation"}
             >
               {paused ? <Play size={12} /> : <Pause size={12} />}
             </button>
