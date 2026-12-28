@@ -185,10 +185,8 @@ export function MemoryConstellation({
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     let raf = 0;
-    let idleTimeout: ReturnType<typeof setTimeout> | null = null;
     let simSteps = 0; // cool-down: stop simulating after layout settles
     let lastFrame = performance.now();
-    let lastIdleDraw = 0;
 
     const resize = () => {
       const w = container.clientWidth;
@@ -256,11 +254,11 @@ export function MemoryConstellation({
     };
     if (mode === "compact" && layout) paintBackdrop();
 
-    // Whether the scene is currently in motion (rotating, settling layout,
-    // or easing hover/selection highlights). When false we can idle.
+    // Whether the scene is currently in motion (settling layout, ambient
+    // rotation, or easing velocity to a stop). When false we park with zero
+    // scheduled frames.
     const isAnimating = () => {
       if (pausedRef.current) return false;
-      if (hoveredRef.current !== null || selectedRef.current !== null) return true;
       if (
         mode === "compact" &&
         !reducedMotion &&
@@ -286,14 +284,14 @@ export function MemoryConstellation({
       lastFrame = now;
 
       // --- Ambient rotation ---
-      // Target velocity: ~0.05 rad/s when rotating, 0 when paused.
-      // Smart pause: dragging or hovering suppresses rotation, and an
-      // explicit selection freezes it completely (the graph locks in place
-      // while a memory is inspected). The Pause/Play button toggles it in
-      // both compact and interactive modes.
+      // Ambient rotation is DISABLED at idle: the compact graph settles and
+      // renders once, then parks. Motion only runs while the user is actively
+      // hovering (interactive inspect mode) — never as a continuous loop.
       const tabHidden = document.hidden;
+      const ambientAllowed =
+        mode === "interactive" && hoveredRef.current !== null;
       const rotationEnabled =
-        !tabHidden && !pausedRef.current && hoveredRef.current === null;
+        !tabHidden && !pausedRef.current && ambientAllowed;
       const selectionFrozen =
         mode === "interactive" && selectedRef.current !== null;
       const targetVelocity =
@@ -530,16 +528,17 @@ export function MemoryConstellation({
       }
 
       // --- Scheduling ---
-      // Compact mode idles at <=10 FPS ambient motion (or fully stops when
-      // paused/hidden/selection-frozen); interactive mode runs at 60 FPS.
-      // When nothing is moving the loop stops entirely and resumes only via
-      // scheduleDraw() on interaction, new data, or visibility changes.
+      // Zero idle frames: when nothing is moving (layout settled, no ambient
+      // rotation, not paused-animated) the loop PARKS — no rAF and no timer
+      // ticks. It resumes only via scheduleDraw() on interaction, new data,
+      // resize, or visibility change. Interactive mode keeps a continuous
+      // loop only while the drawer is open (user-facing inspection).
       if (tabHidden) {
         // Fully idle while the tab is backgrounded; the visibility effect
         // re-kicks the loop when the tab returns.
         return;
       }
-      if (mode === "interactive") {
+      if (mode === "interactive" && !pausedRef.current) {
         raf = requestAnimationFrame(draw);
         return;
       }
@@ -547,21 +546,12 @@ export function MemoryConstellation({
         raf = requestAnimationFrame(draw);
         return;
       }
-      // Idle: throttle ambient rotation to ~10 FPS, then park completely
-      // once velocity has fully decayed.
-      lastIdleDraw = now;
-      idleTimeout = setTimeout(
-        () => {
-          idleTimeout = null;
-          raf = requestAnimationFrame(draw);
-        },
-        Math.abs(rot.velocity) > 0.0005 ? 100 : 1000,
-      );
+      // Parked: no frame scheduled at all.
     };
 
-    // Kick a single frame (or ensure the pending frame/timeout exists).
+    // Kick a single frame (or ensure a pending frame exists).
     const scheduleDraw = () => {
-      if (raf || idleTimeout) return;
+      if (raf) return;
       lastFrame = performance.now();
       raf = requestAnimationFrame(draw);
     };
@@ -577,7 +567,6 @@ export function MemoryConstellation({
 
     return () => {
       if (raf) cancelAnimationFrame(raf);
-      if (idleTimeout) clearTimeout(idleTimeout);
       document.removeEventListener("visibilitychange", onVisibility);
       observer.disconnect();
     };
