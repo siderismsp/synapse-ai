@@ -21,6 +21,7 @@ const PROVIDER_TYPES: ProviderType[] = [
   "hermes",
   "hindsight",
   "gpu-node",
+  "proxmox",
   "generic",
 ];
 
@@ -48,6 +49,13 @@ function summarize(result: ProviderStatusResult): string {
   }
   if (result.banks) {
     parts.push(`${result.banks.length} bank${result.banks.length === 1 ? "" : "s"}`);
+  }
+  if (result.proxmox) {
+    const px = result.proxmox;
+    const running =
+      px.vms.filter((g) => g.status === "running").length +
+      px.lxcs.filter((g) => g.status === "running").length;
+    parts.push(`node ${px.nodeName}, ${running} guests running`);
   }
   if (result.httpStatus) {
     parts.push(`HTTP ${result.httpStatus}`);
