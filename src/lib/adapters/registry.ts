@@ -7,6 +7,7 @@ import { hindsightAdapter } from "./hindsight";
 import { gpuNodeAdapter } from "./gpu-node";
 import { proxmoxAdapter } from "./proxmox";
 import { servicesAdapter } from "./services";
+import { customJsonAdapter } from "./custom-json";
 import { genericAdapter } from "./generic";
 
 const adapters: Record<ProviderType, ProviderAdapter> = {
@@ -18,6 +19,7 @@ const adapters: Record<ProviderType, ProviderAdapter> = {
   "gpu-node": gpuNodeAdapter,
   proxmox: proxmoxAdapter,
   services: servicesAdapter,
+  "custom-json": customJsonAdapter,
   generic: genericAdapter,
 };
 

@@ -87,6 +87,12 @@ const PROVIDER_PRESETS: {
     category: "generic",
     defaultUrl: "",
   },
+  {
+    type: "custom-json",
+    label: "Custom JSON Endpoint",
+    category: "generic",
+    defaultUrl: "",
+  },
 ];
 
 const TYPE_BADGE: Record<ProviderType, string> = {
@@ -98,6 +104,7 @@ const TYPE_BADGE: Record<ProviderType, string> = {
   "gpu-node": "text-emerald border-emerald/30 bg-emerald/10",
   proxmox: "text-amber border-amber/30 bg-amber/10",
   services: "text-[#38BDF8] border-[#38BDF8]/30 bg-[#38BDF8]/10",
+  "custom-json": "text-gray-300 border-white/15 bg-white/[0.05]",
   generic: "text-gray-400 border-white/10 bg-white/[0.04]",
 };
 

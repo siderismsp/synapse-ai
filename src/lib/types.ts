@@ -13,6 +13,7 @@ export type ProviderType =
   | "gpu-node"
   | "proxmox"
   | "services"
+  | "custom-json"
   | "generic";
 
 export type ConnectionCategory =
@@ -43,6 +44,8 @@ export interface ConnectionConfig {
   memoryType?: string | null;
   /** Watchlist of HTTP(S) endpoints for "services" type connections */
   endpoints?: ServiceEndpoint[];
+  /** Card metric mapping for "custom-json" type connections */
+  cardMetrics?: CardMetricsConfig;
   meta: {
     description?: string;
     [key: string]: unknown;
@@ -82,6 +85,28 @@ export interface ServiceEndpointResult {
 
 export interface ServicesStatus {
   endpoints: ServiceEndpointResult[];
+}
+
+// --- Custom JSON endpoint (user-defined JSON API integration) ---
+
+export type CardStatFormat = "auto" | "ms" | "percent" | "bytes" | "duration";
+
+export interface CardMetricStat {
+  /** Dot-separated JSON path into the endpoint response (e.g. "data.uptime_s") */
+  path: string;
+  /** Display label override */
+  label: string;
+  /** Value formatting */
+  format: CardStatFormat;
+}
+
+export interface CardMetricsConfig {
+  /** number field path plotted on the sparkline (default: endpoint latency) */
+  sparklinePath?: string | null;
+  /** Up to 4 scalar stats shown in the stat strip */
+  stats?: CardMetricStat[];
+  /** array field path rendered as a compact pill strip */
+  listPath?: string | null;
 }
 
 // --- Provider Status Results (returned by adapters) ---
@@ -200,6 +225,10 @@ export interface ProviderStatusResult {
   // Services watchlist fields
   services?: ServicesStatus;
 
+  // Custom JSON endpoint fields
+  /** Configured card metrics resolved from the raw JSON payload */
+  cardMetrics?: CardMetricsConfig;
+
   // Generic fields
   httpStatus?: number;
   rawPayload?: unknown;
@@ -266,6 +295,8 @@ export interface ConnectionCreateRequest {
   memoryType?: string | null;
   /** Watchlist endpoints for "services" type connections */
   endpoints?: ServiceEndpoint[];
+  /** Card metric mapping for "custom-json" type connections */
+  cardMetrics?: CardMetricsConfig;
   meta?: Record<string, unknown>;
 }
 

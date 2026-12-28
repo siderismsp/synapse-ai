@@ -40,6 +40,7 @@ export async function PATCH(
       ...(body.connectsTo !== undefined && { connectsTo: body.connectsTo }),
       ...(body.memoryType !== undefined && { memoryType: body.memoryType }),
       ...(Array.isArray(body.endpoints) && { endpoints: body.endpoints }),
+      ...(body.cardMetrics !== undefined && { cardMetrics: body.cardMetrics }),
       ...(body.meta !== undefined && { meta: { ...existing.meta, ...body.meta } }),
     };
 

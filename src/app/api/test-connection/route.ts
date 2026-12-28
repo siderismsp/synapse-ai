@@ -23,6 +23,7 @@ const PROVIDER_TYPES: ProviderType[] = [
   "gpu-node",
   "proxmox",
   "services",
+  "custom-json",
   "generic",
 ];
 
@@ -63,6 +64,9 @@ function summarize(result: ProviderStatusResult): string {
       px.vms.filter((g) => g.status === "running").length +
       px.lxcs.filter((g) => g.status === "running").length;
     parts.push(`node ${px.nodeName}, ${running} guests running`);
+  }
+  if (result.rawPayload != null && typeof result.rawPayload === "object" && !Array.isArray(result.rawPayload)) {
+    parts.push(`${Object.keys(result.rawPayload as object).length} JSON fields`);
   }
   if (result.httpStatus) {
     parts.push(`HTTP ${result.httpStatus}`);

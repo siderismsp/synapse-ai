@@ -74,6 +74,7 @@ export async function POST(
       connectsTo: body.connectsTo ?? [],
       ...(typeof body.memoryType === "string" && { memoryType: body.memoryType }),
       ...(Array.isArray(body.endpoints) && { endpoints: body.endpoints }),
+      ...(body.cardMetrics !== undefined && { cardMetrics: body.cardMetrics }),
       meta: body.meta ?? {},
     };
 

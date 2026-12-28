@@ -4,6 +4,9 @@ import { useState, useEffect, useRef } from "react";
 import { useDashboard } from "./DashboardProvider";
 import { EndpointsEditor, newEndpointDraft, draftsToEndpoints } from "./EndpointsEditor";
 import type { EndpointDraft } from "./EndpointsEditor";
+import { CardMetricPicker, ProbeStatusNote } from "./CardMetricPicker";
+import type { CardMetricsConfig } from "@/lib/types";
+import type { ProbeField } from "@/app/api/probe/route";
 import { X } from "lucide-react";
 import type { ProviderType, ConnectionCategory } from "@/lib/types";
 
@@ -67,6 +70,12 @@ const PROVIDER_PRESETS: {
     category: "generic",
     defaultUrl: "",
   },
+  {
+    type: "custom-json",
+    label: "Custom JSON Endpoint",
+    category: "generic",
+    defaultUrl: "",
+  },
 ];
 
 export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps) {
@@ -84,6 +93,12 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
   const [webUiUrl, setWebUiUrl] = useState("");
   const [memoryType, setMemoryType] = useState("");
   const [endpointDrafts, setEndpointDrafts] = useState<EndpointDraft[]>([]);
+  const [cardMetrics, setCardMetrics] = useState<CardMetricsConfig>({});
+  const [probeFields, setProbeFields] = useState<ProbeField[]>([]);
+  const [probing, setProbing] = useState(false);
+  const [probeOk, setProbeOk] = useState(false);
+  const [probeLatency, setProbeLatency] = useState<number | null>(null);
+  const [probeError, setProbeError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -97,6 +112,16 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
       setCategory(existing?.category ?? "local-engine");
       setWebUiUrl(existing?.webUiUrl ?? "");
       setMemoryType(existing?.memoryType ?? "");
+      // Custom JSON: restore saved metric mapping and auto-probe so the
+      // picker is populated on edit
+      setCardMetrics(existing?.type === "custom-json" ? (existing.cardMetrics ?? {}) : {});
+      setProbeFields([]);
+      setProbeOk(false);
+      setProbeLatency(null);
+      setProbeError(null);
+      if (existing?.type === "custom-json" && existing.baseUrl) {
+        void runProbe(existing.baseUrl, existing.apiKeyRef ?? "");
+      }
       // Pre-populate the endpoints editor; fall back to parsing a legacy
       // baseUrl into a single row for older services connections.
       if (existing?.type === "services" && (existing.endpoints?.length ?? 0) > 0) {
@@ -136,6 +161,43 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
   if (!open) return null;
 
   const isServices = type === "services";
+  const isCustomJson = type === "custom-json";
+
+  const runProbe = async (url?: string, key?: string) => {
+    const target = (url ?? baseUrl).trim();
+    if (!target) {
+      setProbeError("Enter an endpoint URL first");
+      return;
+    }
+    setProbing(true);
+    setProbeError(null);
+    setProbeOk(false);
+    try {
+      const res = await fetch("/api/probe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: target, apiKey: key || undefined }),
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        latencyMs: number;
+        fields?: ProbeField[];
+        error?: string;
+      };
+      if (json.ok && json.fields) {
+        setProbeFields(json.fields);
+        setProbeLatency(json.latencyMs);
+        setProbeOk(true);
+      } else {
+        setProbeFields([]);
+        setProbeError(json.error ?? "Probe failed");
+      }
+    } catch {
+      setProbeError("Probe request failed");
+    } finally {
+      setProbing(false);
+    }
+  };
 
   const handlePresetChange = (presetType: ProviderType) => {
     setType(presetType);
@@ -176,6 +238,12 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
         webUiUrl: webUiUrl || null,
         ...(type === "proxmox" && { memoryType: memoryType.trim() || null }),
         ...(isServices && { endpoints: endpointsPayload }),
+        ...(isCustomJson && {
+          cardMetrics: {
+            ...cardMetrics,
+            stats: (cardMetrics.stats ?? []).filter((s) => s.path && s.path.length > 0),
+          },
+        }),
       };
 
       if (existing) {
@@ -284,8 +352,67 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
               />
             )}
 
-            {/* Base URL (hidden for services — endpoints replace it) */}
-            {!isServices && (
+            {/* Custom JSON endpoint flow: URL + key + probe + metric picker */}
+            {isCustomJson && (
+              <>
+                <div>
+                  <label className="block text-xs font-medium text-gray-400 mb-1.5">
+                    Endpoint URL
+                  </label>
+                  <input
+                    type="url"
+                    value={baseUrl}
+                    onChange={(e) => setBaseUrl(e.target.value)}
+                    placeholder="http://192.168.188.50:8080/status"
+                    required
+                    className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-cyan/40 telemetry"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-400 mb-1.5">
+                    API Key / Bearer Token (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={apiKeyRef}
+                    onChange={(e) => setApiKeyRef(e.target.value)}
+                    placeholder="env:MY_API_KEY or raw token"
+                    className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-cyan/40 telemetry"
+                  />
+                  <p className="text-[10px] text-gray-600 mt-1">
+                    Prefer "env:VAR_NAME" to keep secrets out of connections.json.
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void runProbe()}
+                    disabled={probing}
+                    className="px-3 py-1.5 rounded-md text-xs font-medium bg-cyan/10 text-cyan hover:bg-cyan/20 disabled:opacity-50 transition-colors"
+                  >
+                    {probing ? "Probing…" : "Probe Endpoint"}
+                  </button>
+                  <ProbeStatusNote
+                    probing={probing}
+                    ok={probeOk}
+                    latencyMs={probeLatency}
+                    error={probeError}
+                    fieldCount={probeFields.length}
+                  />
+                </div>
+                {probeOk && probeFields.length > 0 && (
+                  <CardMetricPicker
+                    fields={probeFields}
+                    value={cardMetrics}
+                    onChange={setCardMetrics}
+                  />
+                )}
+              </>
+            )}
+
+            {/* Base URL (hidden for services — endpoints replace it;
+                custom-json renders its own labeled URL field above) */}
+            {!isServices && !isCustomJson && (
               <div>
                 <label className="block text-xs font-medium text-gray-400 mb-1.5">
                   Base URL
@@ -301,8 +428,8 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
               </div>
             )}
 
-            {/* API Key Ref (hidden for services) */}
-            {!isServices && (
+            {/* API Key Ref (hidden for services; custom-json has its own above) */}
+            {!isServices && !isCustomJson && (
               <div>
                 <label className="block text-xs font-medium text-gray-400 mb-1.5">
                   API Key (env var reference)

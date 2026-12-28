@@ -206,6 +206,28 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         } else if (node.proxmox) {
           // Proxmox cards sparkline HOST CPU, not ping latency
           value = node.proxmox.cpuPercent;
+        } else if (
+          node.cardMetrics?.sparklinePath &&
+          node.rawPayload &&
+          typeof node.rawPayload === "object"
+        ) {
+          // Custom-json cards sparkline the user-chosen numeric field
+          const parts = node.cardMetrics.sparklinePath
+            .replace(/\[\]/g, "")
+            .split(".")
+            .filter(Boolean);
+          let cursor: unknown = node.rawPayload;
+          for (const part of parts) {
+            if (cursor == null || typeof cursor !== "object") {
+              cursor = undefined;
+              break;
+            }
+            cursor = (cursor as Record<string, unknown>)[part];
+          }
+          value =
+            typeof cursor === "number" && Number.isFinite(cursor)
+              ? cursor
+              : Math.round(node.latencyMs);
         } else {
           value = Math.round(node.latencyMs);
         }

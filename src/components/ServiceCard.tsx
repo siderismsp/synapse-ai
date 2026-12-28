@@ -386,23 +386,37 @@ function MetricSparkline({
 
   // GPU nodes contribute combined average load (%) to the rolling history,
   // so label and unit switch accordingly. Proxmox nodes contribute host CPU.
+  // Custom-json nodes contribute their configured numeric field (or latency).
   const isGpu = connection.category === "gpu";
   const isProxmox = connection.type === "proxmox";
+  const isCustomJson = connection.type === "custom-json";
+  const customJsonPath = connection.cardMetrics?.sparklinePath ?? null;
+  const customJsonLabel = customJsonPath
+    ? (customJsonPath.split(".").pop() ?? customJsonPath).replace(/[_-]+/g, " ")
+    : null;
   const latest = latency.length > 0 ? latency[latency.length - 1] : null;
 
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between">
         <span className="text-[9px] uppercase tracking-wider text-gray-600">
-          {isProxmox ? "Host CPU" : isGpu ? "GPU Load" : "Latency"}
+          {isProxmox
+            ? "Host CPU"
+            : isGpu
+              ? "GPU Load"
+              : isCustomJson && customJsonLabel
+                ? customJsonLabel
+                : "Latency"}
         </span>
         <span className="telemetry text-[10px] text-gray-400">
           {latest != null
-            ? isProxmox
+            ? isProxmox || isGpu
               ? `${latest}%`
-              : isGpu
-                ? `${latest}%`
-                : `${latest}ms`
+              : isCustomJson && !customJsonPath
+                ? `${latest}ms`
+                : isCustomJson && customJsonPath
+                  ? String(latest)
+                  : `${latest}ms`
             : "—"}
         </span>
       </div>
@@ -1122,6 +1136,152 @@ function AgentCompactPanel({
   );
 }
 
+/** Safely walk a dot-separated path (with [] array indices) into a payload */
+function getPathValue(payload: unknown, path: string): unknown {
+  if (!path) return undefined;
+  const parts = path.replace(/\[(\d+)\]/g, ".$1").split(".").filter(Boolean);
+  let cursor: unknown = payload;
+  for (const part of parts) {
+    if (cursor == null || typeof cursor !== "object") return undefined;
+    cursor = (cursor as Record<string, unknown>)[part];
+  }
+  return cursor;
+}
+
+/** Format a scalar stat value per the configured format */
+function formatStatValue(
+  value: unknown,
+  format: string,
+): string | null {
+  if (value == null) return null;
+  switch (format) {
+    case "ms":
+      return typeof value === "number" ? `${Math.round(value)}ms` : null;
+    case "percent":
+      return typeof value === "number" ? `${Math.round(value * 10) / 10}%` : null;
+    case "bytes": {
+      if (typeof value !== "number") return null;
+      if (value >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(1)} GB`;
+      if (value >= 1024 ** 2) return `${(value / 1024 ** 2).toFixed(0)} MB`;
+      if (value >= 1024) return `${(value / 1024).toFixed(0)} KB`;
+      return `${value} B`;
+    }
+    case "duration": {
+      if (typeof value !== "number") return null;
+      const s = Math.round(value);
+      const d = Math.floor(s / 86400);
+      const h = Math.floor((s % 86400) / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      if (d > 0) return `${d}d ${h}h`;
+      if (h > 0) return `${h}h ${m}m`;
+      if (m > 0) return `${m}m ${s % 60}s`;
+      return `${s}s`;
+    }
+    default: {
+      // Auto
+      if (typeof value === "number") {
+        if (Number.isInteger(value) && Math.abs(value) < 1e6) return String(value);
+        return String(Math.round(value * 100) / 100);
+      }
+      if (typeof value === "boolean") return value ? "Yes" : "No";
+      return String(value);
+    }
+  }
+}
+
+/** Custom JSON endpoint card body: sparkline stat, stat strip, pill list */
+function CustomJsonPanel({
+  connection,
+  nodeStatus,
+}: {
+  connection: MaskedConnection;
+  nodeStatus: ProviderStatusResult;
+}) {
+  const metrics = nodeStatus.cardMetrics ?? connection.cardMetrics;
+  const raw = nodeStatus.rawPayload;
+  if (!metrics || raw == null) {
+    return (
+      <div className="text-xs text-gray-600 telemetry">
+        No metric mapping configured — edit the connection to pick fields.
+      </div>
+    );
+  }
+
+  const stats = metrics.stats ?? [];
+  const statCells: { label: string; value: string }[] = [];
+  for (const stat of stats.slice(0, 4)) {
+    const formatted = formatStatValue(getPathValue(raw, stat.path), stat.format);
+    if (formatted != null) {
+      statCells.push({ label: stat.label || stat.path, value: formatted });
+    }
+  }
+
+  // Pill list from the configured array field
+  const listItems: string[] = [];
+  let listDisplayKey: string | null = null;
+  if (metrics.listPath) {
+    const arr = getPathValue(raw, metrics.listPath);
+    if (Array.isArray(arr)) {
+      for (const item of arr.slice(0, 12)) {
+        if (item && typeof item === "object") {
+          const found: string | null =
+            ["name", "id", "model", "title", "status", "label"].find(
+              (k) =>
+                k in (item as Record<string, unknown>) &&
+                typeof (item as Record<string, unknown>)[k] !== "object",
+            ) ?? null;
+          if (found) {
+            if (!listDisplayKey) listDisplayKey = found;
+            listItems.push(String((item as Record<string, unknown>)[found]));
+          }
+        } else if (item != null) {
+          listItems.push(String(item));
+        }
+      }
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      {statCells.length > 0 && (
+        <div
+          className={`grid gap-2 ${statCells.length >= 3 ? "grid-cols-3" : "grid-cols-2"}`}
+        >
+          {statCells.map((cell) => (
+            <div
+              key={cell.label}
+              className="flex flex-col gap-0.5 px-2 py-1 rounded-md bg-white/[0.03] border border-white/[0.05]"
+            >
+              <span className="text-[9px] uppercase tracking-wider text-gray-600 truncate">
+                {cell.label}
+              </span>
+              <span className="telemetry text-[11px] text-gray-300 truncate" title={cell.value}>
+                {cell.value}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {listItems.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {listItems.map((item, i) => (
+            <span
+              key={`${item}-${i}`}
+              className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.06] text-[9px] telemetry text-gray-400 max-w-[120px] truncate"
+              title={item}
+            >
+              {item}
+            </span>
+          ))}
+        </div>
+      )}
+      {statCells.length === 0 && listItems.length === 0 && (
+        <span className="text-xs text-gray-600">No configured fields found in response</span>
+      )}
+    </div>
+  );
+}
+
 function TelemetryBlock({
   connection,
   nodeStatus,
@@ -1141,6 +1301,11 @@ function TelemetryBlock({
         {nodeStatus.error}
       </div>
     );
+  }
+
+  // Custom JSON endpoint: stat strip + pill list from the configured mapping
+  if (connection.type === "custom-json") {
+    return <CustomJsonPanel connection={connection} nodeStatus={nodeStatus} />;
   }
 
   // Hindsight memory constellation (compact)
