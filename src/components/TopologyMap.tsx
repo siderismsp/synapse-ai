@@ -7,6 +7,7 @@ import {
   BackgroundVariant,
   BaseEdge,
   ConnectionMode,
+  EdgeLabelRenderer,
   Handle,
   Position,
   useEdgesState,
@@ -63,12 +64,12 @@ const GRID = 20;
 
 /** Viewport bounds for the topology canvas */
 const TRANSLATE_EXTENT: [[number, number], [number, number]] = [
-  [-100, -100],
-  [1400, 800],
+  [-500, -500],
+  [2500, 1500],
 ];
 const NODE_EXTENT: [[number, number], [number, number]] = [
-  [-50, -50],
-  [1350, 750],
+  [-450, -450],
+  [2450, 1450],
 ];
 
 type NodePositionMap = Record<string, { x: number; y: number }>;
@@ -175,6 +176,10 @@ type SynapseEdgeData = { active: boolean };
 /** Edge type bound for React Flow generics (data payload typed) */
 type SynapseEdge = Edge<SynapseEdgeData>;
 
+/** Module-level edge remover set by the editor so the edge's × button can
+ *  delete itself without prop drilling through custom edge components */
+let removeEdgeById: ((id: string) => void) | null = null;
+
 function SynapseEdge({
   id,
   sourceX,
@@ -187,7 +192,7 @@ function SynapseEdge({
   selected,
 }: EdgeProps) {
   const d = (data ?? {}) as SynapseEdgeData;
-  const [path] = getSmoothStepPath({
+  const [path, labelX, labelY] = getSmoothStepPath({
     sourceX,
     sourceY,
     sourcePosition,
@@ -215,6 +220,24 @@ function SynapseEdge({
         <circle r={2.5} fill="#22D3EE">
           <animateMotion path={path} dur="3s" repeatCount="indefinite" />
         </circle>
+      )}
+      {selected && (
+        <EdgeLabelRenderer>
+          <button
+            className="nodrag nopan absolute flex items-center justify-center w-4 h-4 rounded-full bg-[#090B10] border border-rose/50 text-rose text-[9px] leading-none hover:bg-rose/20"
+            style={{
+              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+              pointerEvents: "all",
+            }}
+            title="Remove edge"
+            onClick={(e) => {
+              e.stopPropagation();
+              removeEdgeById?.(id);
+            }}
+          >
+            ×
+          </button>
+        </EdgeLabelRenderer>
       )}
     </>
   );
@@ -276,6 +299,48 @@ function nearestHandles(
 
 // --- Editor canvas ---
 
+const EDGE_KEY = "synapse-topology-edges";
+
+type StoredEdge = {
+  id: string;
+  source: string;
+  target: string;
+  sourceHandle: string | null;
+  targetHandle: string | null;
+};
+
+function loadStoredEdges(): StoredEdge[] | null {
+  try {
+    const raw = localStorage.getItem(EDGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) return parsed as StoredEdge[];
+  } catch {
+    // non-critical
+  }
+  return null;
+}
+
+function storeEdges(edges: Edge[]) {
+  try {
+    const stored: StoredEdge[] = edges.map((e) => ({
+      id: e.id,
+      source: e.source,
+      target: e.target,
+      sourceHandle: (e.sourceHandle as string | null) ?? null,
+      targetHandle: (e.targetHandle as string | null) ?? null,
+    }));
+    localStorage.setItem(EDGE_KEY, JSON.stringify(stored));
+  } catch {
+    // non-critical
+  }
+}
+
+/** Drop edges whose endpoints no longer exist */
+function pruneEdges(edges: SynapseEdge[], ids: Set<string>): SynapseEdge[] {
+  return edges.filter((e) => ids.has(e.source) && ids.has(e.target));
+}
+
 function TopologyEditor({
   connections,
   editMode,
@@ -304,9 +369,18 @@ function TopologyEditor({
     (params) => {
       if (!params.source || !params.target || params.source === params.target) return;
       setEdges((prev) => {
+        // Loose mode: any side may connect to any side, multiple links allowed —
+        // only skip an identical duplicate (same endpoints AND same handles)
         const id = `${params.source}->${params.target}`;
-        if (prev.some((e) => e.id === id)) return prev;
-        return [
+        const duplicate = prev.some(
+          (e) =>
+            e.source === params.source &&
+            e.target === params.target &&
+            ((e.sourceHandle ?? null) === (params.sourceHandle ?? null)) &&
+            ((e.targetHandle ?? null) === (params.targetHandle ?? null)),
+        );
+        if (duplicate) return prev;
+        const next = [
           ...prev,
           {
             id,
@@ -314,10 +388,11 @@ function TopologyEditor({
             target: params.target!,
             sourceHandle: params.sourceHandle ?? null,
             targetHandle: params.targetHandle ?? null,
-            type: "synapse",
+            type: "synapse" as const,
             data: { active: false },
           },
         ];
+        return next;
       });
     },
     [setEdges],
@@ -329,6 +404,35 @@ function TopologyEditor({
     },
     [setEdges],
   );
+
+  // Wire the edge × button to this editor instance
+  useEffect(() => {
+    removeEdgeById = (edgeId: string) => {
+      setEdges((prev) => prev.filter((e) => e.id !== edgeId));
+    };
+    return () => {
+      removeEdgeById = null;
+    };
+  }, [setEdges]);
+
+  // Edge list changes: persist deletions/additions and clean up orphaned
+  // endpoints whenever connections change
+  const prevEdgeIdsRef = useRef<Set<string>>(new Set());
+  const connectionIdsRef = useRef<Set<string>>(new Set());
+  connectionIdsRef.current = new Set(connections.map((c) => c.id));
+  useEffect(() => {
+    const prevIds = prevEdgeIdsRef.current;
+    const nextIds = new Set(edges.map((e) => e.id));
+    const removed = [...prevIds].some((id) => !nextIds.has(id));
+    prevEdgeIdsRef.current = nextIds;
+    const ids = connectionIdsRef.current;
+    const pruned = pruneEdges(edges, ids);
+    if (pruned.length !== edges.length) {
+      setEdges(pruned);
+      return;
+    }
+    if (removed || edges.length !== prevIds.size) storeEdges(edges);
+  }, [edges, setEdges]);
 
   // Keyboard: Delete/Backspace removes selected edges
   useEffect(() => {
@@ -407,26 +511,23 @@ function TopologyEditor({
     [setNodes],
   );
 
-  // Sync edges from connectsTo; keep locally-drawn (unsaved) edges.
-  // Auto-generated edges pick nearest side handles from current positions.
+  // Seed edges from connectsTo ONLY when the user has never customized the
+  // edge list (no localStorage entry). After that, the saved edge list is
+  // authoritative — telemetry polls never touch it.
   useEffect(() => {
+    if (loadStoredEdges() !== null) return;
     const ids = new Set(connections.map((c) => c.id));
     setEdges((prev) => {
-      const prevMap = new Map(prev.map((e) => [e.id, e]));
+      if (prev.length > 0) return prev;
       const nodeMap = new Map(nodes.map((n) => [n.id, n]));
-      const fresh: SynapseEdge[] = [];
+      const seeded: SynapseEdge[] = [];
       for (const conn of connections) {
         for (const target of conn.connectsTo) {
           if (!ids.has(target)) continue;
-          const prevEdge = prevMap.get(`${conn.id}->${target}`);
-          if (prevEdge) {
-            fresh.push(prevEdge);
-            continue;
-          }
           const sp = nodeMap.get(conn.id)?.position ?? autoPosition(0);
           const tp = nodeMap.get(target)?.position ?? autoPosition(1);
           const { sourceHandle, targetHandle } = nearestHandles(sp, tp);
-          fresh.push({
+          seeded.push({
             id: `${conn.id}->${target}`,
             source: conn.id,
             target,
@@ -437,15 +538,8 @@ function TopologyEditor({
           });
         }
       }
-      const freshIds = new Set(fresh.map((e) => e.id));
-      // Keep prev edges (locally-drawn, unsaved) whose endpoints still exist;
-      // drop edges pointing at deleted connections.
-      const kept = prev.filter(
-        (e) => ids.has(e.source) && ids.has(e.target) && !freshIds.has(e.id),
-      );
-      const merged = new Map(kept.map((e) => [e.id, e]));
-      for (const e of fresh) merged.set(e.id, e);
-      return [...merged.values()];
+      if (seeded.length === 0) return prev;
+      return [...prev, ...seeded];
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connections, setEdges]);
@@ -470,14 +564,38 @@ function TopologyEditor({
   const handleAutoLayout = useCallback(() => {
     try {
       localStorage.removeItem(POSITION_KEY);
+      localStorage.removeItem(EDGE_KEY);
     } catch {
       // non-critical
     }
     setNodes((prev) =>
       prev.map((n, i) => ({ ...n, position: autoPosition(i) })),
     );
+    // Re-seed default edges from connectsTo
+    const ids = new Set(connections.map((c) => c.id));
+    setEdges(() => {
+      const seeded: SynapseEdge[] = [];
+      connections.forEach((conn, i) => {
+        for (const target of conn.connectsTo) {
+          if (!ids.has(target)) continue;
+          const sp = autoPosition(i);
+          const tp = autoPosition(connections.findIndex((c) => c.id === target));
+          const { sourceHandle, targetHandle } = nearestHandles(sp, tp);
+          seeded.push({
+            id: `${conn.id}->${target}`,
+            source: conn.id,
+            target,
+            sourceHandle,
+            targetHandle,
+            type: "synapse",
+            data: { active: false },
+          });
+        }
+      });
+      return seeded;
+    });
     setTimeout(() => fitView({ padding: 0.2 }), 0);
-  }, [setNodes, fitView]);
+  }, [setNodes, setEdges, connections, fitView]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -502,6 +620,7 @@ function TopologyEditor({
       // Persist dragged positions locally too (server copy wins after reload)
       try {
         localStorage.setItem(POSITION_KEY, JSON.stringify(positions));
+        storeEdges(edges);
       } catch {
         // non-critical
       }
@@ -560,8 +679,10 @@ function TopologyEditor({
         onNodeDragStop={onNodeDragStop}
         connectionLineComponent={SynapseConnectionLine}
         connectionMode={ConnectionMode.Loose}
-        fitView
-        fitViewOptions={{ padding: 0.2 }}
+        isValidConnection={(connection) =>
+          Boolean(connection.source && connection.target) &&
+          connection.source !== connection.target
+        }
         autoPanOnNodeDrag={false}
         translateExtent={TRANSLATE_EXTENT}
         nodeExtent={NODE_EXTENT}
