@@ -7,6 +7,8 @@ import type { ProviderStatusResult, GpuInfo } from "@/lib/types";
 import { X, Play, Loader2, CheckCircle2, XCircle, ExternalLink, Pencil } from "lucide-react";
 import { Playground } from "./Playground";
 import { MemoryConstellation } from "./MemoryConstellation";
+import { HindsightActivity } from "./HindsightActivity";
+import { HindsightStatsPanel } from "./HindsightStatsPanel";
 
 interface DetailsDrawerProps {
   connectionId: string | null;
@@ -17,7 +19,7 @@ interface DetailsDrawerProps {
 export function DetailsDrawer({ connectionId, onClose, onEdit }: DetailsDrawerProps) {
   const { connections, status, latencyHistory, testInference } = useDashboard();
   const [testing, setTesting] = useState(false);
-  const [activeTab, setActiveTab] = useState<"overview" | "playground" | "constellation">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "playground" | "constellation" | "activity">("overview");
   const [testResult, setTestResult] = useState<{
     success: boolean;
     ttftMs?: number;
@@ -140,21 +142,37 @@ export function DetailsDrawer({ connectionId, onClose, onEdit }: DetailsDrawerPr
               </button>
             )}
             {isHindsight && (
-              <button
-                onClick={() => setActiveTab("constellation")}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                  activeTab === "constellation"
-                    ? "bg-white/[0.06] text-gray-200"
-                    : "text-gray-500 hover:text-gray-300 hover:bg-white/[0.03]"
-                }`}
-              >
-                Constellation
-              </button>
+              <>
+                <button
+                  onClick={() => setActiveTab("activity")}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                    activeTab === "activity"
+                      ? "bg-white/[0.06] text-gray-200"
+                      : "text-gray-500 hover:text-gray-300 hover:bg-white/[0.03]"
+                  }`}
+                >
+                  Activity
+                </button>
+                <button
+                  onClick={() => setActiveTab("constellation")}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                    activeTab === "constellation"
+                      ? "bg-white/[0.06] text-gray-200"
+                      : "text-gray-500 hover:text-gray-300 hover:bg-white/[0.03]"
+                  }`}
+                >
+                  Constellation
+                </button>
+              </>
             )}
           </div>
         )}
 
-        {activeTab === "constellation" && isHindsight ? (
+        {activeTab === "activity" && isHindsight ? (
+          <div className="p-5">
+            <HindsightActivity connectionId={connection.id} />
+          </div>
+        ) : activeTab === "constellation" && isHindsight ? (
           <div className="p-5">
             <MemoryConstellation connectionId={connection.id} mode="interactive" height={380} />
           </div>
@@ -164,6 +182,11 @@ export function DetailsDrawer({ connectionId, onClose, onEdit }: DetailsDrawerPr
           </div>
         ) : (
         <div className="flex flex-col gap-5 p-5">
+          {/* Hindsight bank stats (KPIs + composition + link types) */}
+          {isHindsight && (
+            <HindsightStatsPanel connectionId={connection.id} />
+          )}
+
           {/* Status */}
           <div className="flex items-center gap-3">
             <div

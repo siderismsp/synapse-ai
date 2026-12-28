@@ -3,6 +3,11 @@
 import { useDashboard } from "./DashboardProvider";
 import { Sparkline } from "./Sparkline";
 import { MemoryConstellation } from "./MemoryConstellation";
+import {
+  useHindsightStats,
+  CompositionBar,
+  HindsightCardKpis,
+} from "./HindsightStats";
 import type { MaskedConnection, ProviderStatusResult } from "@/lib/types";
 import {
   Cpu,
@@ -161,6 +166,24 @@ function ServiceCard({ connection, nodeStatus, onInspect }: ServiceCardProps) {
   );
 }
 
+/** Compact Hindsight panel: KPIs + composition bar above the mini constellation */
+function HindsightCompactPanel({ connectionId }: { connectionId: string }) {
+  const { stats } = useHindsightStats(connectionId);
+  return (
+    <div className="flex flex-col gap-2">
+      {stats ? (
+        <>
+          <HindsightCardKpis stats={stats} />
+          <CompositionBar nodesByFactType={stats.nodesByFactType} compact />
+        </>
+      ) : (
+        <div className="h-2 rounded-full bg-white/[0.04] animate-pulse" />
+      )}
+      <MemoryConstellation connectionId={connectionId} mode="compact" height={100} />
+    </div>
+  );
+}
+
 function TelemetryBlock({
   connection,
   nodeStatus,
@@ -185,11 +208,7 @@ function TelemetryBlock({
   // Hindsight memory constellation (compact)
   if (connection.type === "hindsight") {
     return (
-      <MemoryConstellation
-        connectionId={connection.id}
-        mode="compact"
-        height={120}
-      />
+      <HindsightCompactPanel connectionId={connection.id} />
     );
   }
 
