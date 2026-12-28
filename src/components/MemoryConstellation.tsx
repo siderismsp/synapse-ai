@@ -213,7 +213,7 @@ export function MemoryConstellation({
       }
       const spanX = Math.max(1, maxX - minX);
       const spanY = Math.max(1, maxY - minY);
-      const bs = Math.min((w * 0.9) / spanX, (h * 0.9) / spanY, 3);
+      const bs = Math.min((w - 16) / (spanX * 1.45), (h - 16) / (spanY * 1.45), 3);
       const bx = w / 2 - ((minX + maxX) / 2) * bs;
       const by = h / 2 - ((minY + maxY) / 2) * bs;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -361,8 +361,19 @@ export function MemoryConstellation({
         }
         const spanX = Math.max(1, maxX - minX);
         const spanY = Math.max(1, maxY - minY);
-        // Fill ~90% of the card so the constellation spreads edge-to-edge
-        scale = Math.min((w * 0.9) / spanX, (h * 0.9) / spanY, 3);
+        // Fit the *rotating* silhouette: rotation sweeps nodes up to ~1.42x
+        // the bbox diagonal from center, and node radii scale with `scale`.
+        // Reserve a margin for the largest node radius + glow so nothing
+        // gets clipped at the canvas edges.
+        const maxNodePx = 3 + 2.2 * 3; // max radius + glow multiplier in compact mode
+        const rotSpanX = spanX * 1.45;
+        const rotSpanY = spanY * 1.45;
+        scale = Math.min(
+          (w - maxNodePx * 2) / rotSpanX,
+          (h - maxNodePx * 2) / rotSpanY,
+          3,
+        );
+        scale = Math.max(scale, 0.01);
         ox = w / 2 - ((minX + maxX) / 2) * scale;
         oy = h / 2 - ((minY + maxY) / 2) * scale;
         viewRef.current = { scale, offsetX: ox, offsetY: oy };
