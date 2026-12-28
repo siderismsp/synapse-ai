@@ -171,7 +171,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   demoModeRef.current = demoMode;
 
   const fetchConnections = useCallback(async () => {
-    // In demo mode, always use the full set of 6 demo connections
+    // In demo mode, always use the full demo connection set
     if (demoModeRef.current) {
       setConnections(DEMO_CONNECTIONS);
       return;
@@ -513,7 +513,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   // Pre-seed latency history and re-poll when demo mode toggles
   useEffect(() => {
     if (demoMode) {
-      // Use the full demo connection set so all 6 nodes render
+      // Use the full demo connection set so all demo nodes render
       setConnections(DEMO_CONNECTIONS);
       setLatencyHistory((prev) => {
         const next = { ...prev };

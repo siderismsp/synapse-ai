@@ -1,223 +1,83 @@
 # Synapse
 
-**Local & Hybrid AI Control Plane** — a polished, desktop-grade operational dashboard for Local LLM users who want one central instrument panel to monitor their entire AI stack.
+> **A lightweight, self-hosted control plane for your Local & Hybrid AI stack — and your homelab.**
 
-Monitor local inference servers, cloud/hybrid routers, agent runtimes, GPU hosts, and memory services without hopping between separate WebUIs. Works out-of-the-box for any stack via a plug-and-play provider system with both a config file and an in-app **Add / Edit Connection** UI.
+Synapse is a single-page dashboard that gives you one pane of glass over everything you run: local LLM engines, GPU clusters, Proxmox VE hypervisors, memory systems, and the self-hosted services that keep your homelab alive. It is deliberately low-noise: **zero idle `requestAnimationFrame` loops**, ~2% idle browser CPU, and ~115 MB tab memory when idle.
 
-![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=next.js)
-![TypeScript](https://img.shields.io/badge/TypeScript-5-blue?logo=typescript)
-![Tailwind CSS](https://img.shields.io/badge/Tailwind-4-38bdf8?logo=tailwindcss)
-![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+Built with **Next.js (App Router) + Docker**. No telemetry. No cloud dependency. Everything stays on your network.
 
----
-
-## Screenshots
-
-### Initial Setup
-Fresh-stack onboarding: add and probe connections before persisting them, with live status, re-test, and one-click launch.
-
-![Initial Setup](docs/initial-setup.png)
-
-### Dashboard — Demo Mode
-The full instrument panel in Demo Mode: overview strip with loaded models and cloud balance, topology map with live telemetry panel, and provider-aware service cards with latency sparklines.
-
-![Synapse Dashboard](docs/dashboard-demo.png)
-
-### GPU Monitor — nvtop-Style Telemetry
-Per-GPU Compute %, VRAM, temperature, power, and fan gauges with active process lists, expanded in the details drawer.
-
-![GPU Monitor](docs/gpu-monitor.png)
-
-### Diagnostic Playground
-Multi-turn streaming chat console for any inference-capable provider, with per-reply TTFT, tokens/sec, and token count telemetry.
-
-![Playground](docs/playground.png)
-
----
+![Dashboard](docs/screenshots/dashboard.png)
 
 ## Features
 
-### Multi-System Provider Adapters
-All polling happens **server-side** to avoid CORS issues and keep API keys out of the client bundle.
+### 🖥️ Proxmox VE Integration
+- Connect with a **read-only `PVEAuditor` API token** — Synapse never writes to your hypervisor.
+- Live host telemetry: CPU model (cleaned of `(R)`/`(TM)` noise), CPU/RAM load bars, uptime, plus an optional memory-type tag (e.g. `MEMORY · DDR4 ECC`).
+- Full VM / LXC guest list with per-guest status, and an **Inspect drawer** with hardware summary and guest details.
 
-| Provider | Type | Capabilities |
-|----------|------|-------------|
-| **OpenAI-Compatible** | `openai-compat` | Strata, vLLM, LM Studio, llama-server, LocalAI — polls `/v1/models`, extracts context length & modalities |
-| **Ollama** | `ollama` | `/api/ps` for loaded models + VRAM, `/api/tags` for installed count, **Unload Model** to free VRAM |
-| **OpenRouter** | `openrouter` | Key-scoped spend (`/key`), account-wide balance (`/credits`), graceful 403 fallback |
-| **Hermes** | `hermes` | Agent gateway health, active sessions, gateway status |
-| **Hindsight** | `hindsight` | Memory store health, banks listing |
-| **GPU Node** | `gpu-node` | Remote `nvtop`-style GPU monitoring via `gpu-agent.py` — per-GPU utilization, VRAM, temp, power, fan, processes |
-| **Generic HTTP** | `generic` | Configurable health URL + latency check (Open WebUI, NocoDB, ComfyUI, etc.) |
+### 🧠 AI Stack & GPU Telemetry
+- **Local LLM engine monitoring**: OpenAI-compatible, Ollama, OpenRouter, and Hermes endpoints with latency tracking and a built-in **Playground**.
+- **Multi-GPU telemetry**: per-GPU utilization, VRAM, temperature, and wattage with inline sparklines.
+- **Agent status cards** and an interactive **Memory System constellation** (Hindsight integration) — a 200-node graph that settles its layout once and parks: zero frames rendered at idle.
+- **Topology map** (React Flow) showing how your systems connect, plus a **Live Activity** feed of real events.
 
-### Dashboard
-- **Active Models Overview Strip** — online node count, every loaded model across all servers with VRAM/context, cloud credit balance
-- **Interactive SVG Topology Map** — live architecture diagram with animated links, status LEDs, click-to-inspect
-- **Provider-Aware Service Cards** — inline SVG latency sparklines, VRAM bars, credit gauges, action buttons
-- **Details Slide-Over Drawer** — full latency history chart, live **Test Inference** runner (TTFT + tokens/sec), raw JSON viewer
-- **`+ Add Connection` Modal** — add/edit services with provider presets
-- **Command Palette (`Ctrl+K`)** — keyboard-first launcher for refresh, inspect, add connection, open UI
+### 📡 Consolidated Services Watchlist
+- A single card monitors **every endpoint you care about**: HTTP, HTTPS, TCP, or UDP probes against `IP:port`.
+- **Red / Yellow / Green** status per endpoint — green = fast 2xx/3xx, yellow = slow or auth-gated, red = down/timeout/5xx.
+- Inline **latency sparklines** (last 20 samples), hover tooltips with HTTP status and uptime percentage, and **quick inline editing** of host/port/name without leaving the dashboard.
 
-### Demo Mode
-Toggle **Demo** in the header to feed realistic mock telemetry into the UI — sparklines animate, topology links flow, VRAM bars fill, and the OpenRouter gauge shows balances without any live servers running. Pre-seeded with 15 latency points per node.
-
-### Performance
-- **Zero heavy charting libraries** — all sparklines, gauges, and the topology map are lightweight inline SVG
-- **GPU-composited CSS only** — animates `transform`, `opacity`, and `stroke-dashoffset`
-- **Smart polling** — 10s intervals with `Promise.allSettled` + 3s timeout per service; pauses when tab is hidden
-- **`prefers-reduced-motion`** respected
-
----
+### 🧩 Modular, Low-Noise UI
+- **Collapsible** Topology and Live Activity bars — collapsed widgets consume 0% CPU (their internals unmount).
+- **Rearrange mode** for reordering cards (persisted server-side).
+- **`Ctrl+K` command palette**, dark obsidian theme, and one-click **Demo Mode** with realistic mock data for every feature.
 
 ## Quick Start
 
-### Local Development
+### Docker Compose (recommended)
+
+```yaml
+services:
+  synapse:
+    image: ghcr.io/siderismsp/synapse-ai:latest
+    # or build locally: build: .
+    ports:
+      - "3010:3000"
+    volumes:
+      - ./data:/app/data        # persists connections.json (your dashboard config)
+    environment:
+      - PROXMOX_TOKEN=${PROXMOX_TOKEN}   # secrets referenced as env:VAR_NAME
+    restart: unless-stopped
+```
+
+Then open `http://localhost:3010`, add connections via **Setup**, or flip on **Demo Mode** to explore first.
+
+> **Secrets:** never store raw keys in the dashboard. Reference them as `env:VAR_NAME` in any API-key field and set the variable in the container environment.
+
+### Local development
 
 ```bash
-# Clone the repo
-git clone https://github.com/yourusername/local-ai-control-center.git
-cd local-ai-control-center
-
-# Install dependencies
 npm install
-
-# Copy env template (optional — for API keys)
-cp .env.example .env.local
-
-# Start dev server
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) — the **Initial Setup** view opens on a fresh stack. You can add connections manually, use **Load Example Stack**, or click **Demo** in the header for mock data.
+## Screenshots
 
-### Docker Deployment
+| Dashboard | Compact Mode |
+|---|---|
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Compact](docs/screenshots/dashboard-compact.png) |
 
-```bash
-# Build and run
-docker compose up -d
+## Supported Providers
 
-# Or build manually
-docker build -t local-ai-control-center .
-docker run -d -p 3000:3000 \
-  -v ./data:/app/data \
-  --env-file .env \
-  local-ai-control-center
-```
-
-The `./data` volume mount persists your connections across container rebuilds.
-
----
-
-## GPU Agent
-
-Synapse includes a zero-dependency Python script for remote GPU monitoring via `nvidia-smi`. Run it on any machine with NVIDIA GPUs (local or remote) and add it as a `gpu-node` connection.
-
-### Running the GPU Agent
-
-```bash
-# Default: listens on port 9401
-python scripts/gpu-agent.py
-
-# Custom port
-PORT=9500 python scripts/gpu-agent.py
-
-# Custom bind address
-HOST=0.0.0.0 PORT=9500 python scripts/gpu-agent.py
-```
-
-The agent serves JSON at `GET /gpu` with per-GPU metrics:
-
-```json
-{
-  "gpus": [
-    {
-      "index": 0,
-      "name": "NVIDIA GeForce RTX 4090",
-      "utilizationPct": 72,
-      "vramUsedMb": 18432,
-      "vramTotalMb": 24576,
-      "tempC": 65,
-      "powerW": 310,
-      "powerLimitW": 450,
-      "fanPct": 52,
-      "processes": [
-        { "pid": 4821, "name": "llama-server", "vramMb": 12288 }
-      ]
-    }
-  ]
-}
-```
-
-### Adding a GPU Node to Synapse
-
-1. Run `gpu-agent.py` on your GPU host
-2. In Synapse, click **+ Add Connection** → select **GPU Node (nvtop-style)**
-3. Set the Base URL to `http://<gpu-host-ip>:9401`
-4. The dashboard will show per-GPU Compute %, VRAM %, temp, power, fan, and active processes
-
-No dependencies required — uses only Python stdlib (`http.server`, `subprocess`, `json`).
-
----
-
-## Configuration
-
-### `data/connections.json`
-
-This file defines your AI stack. On a fresh install it starts empty and the in-app **Initial Setup** workflow guides you (add connections manually, or click **Load Example Stack** to copy `connections.example.json`). You can also edit the file directly or use the **+ Add Connection** UI.
-
-```jsonc
-{
-  "connections": [
-    {
-      "id": "my-engine",           // unique identifier
-      "name": "My vLLM Server",    // display name
-      "type": "openai-compat",     // provider type (see table above)
-      "baseUrl": "http://localhost:8080",
-      "apiKeyRef": "env:MY_API_KEY",  // "env:VAR" reads from process.env, or null
-      "enabled": true,
-      "category": "local-engine",  // local-engine | cloud-router | agent | memory | generic
-      "webUiUrl": null,            // optional link to the provider's own web UI
-      "connectsTo": ["ollama"],    // IDs of connected nodes (for topology map)
-      "meta": {}
-    }
-  ]
-}
-```
-
-### `.env.local`
-
-Store API keys as environment variables and reference them in `connections.json`:
-
-```bash
-# .env.local
-OPENROUTER_API_KEY=sk-or-v1-xxxxx
-STRATA_API_KEY=sk-strata-xxxxx
-HERMES_API_KEY=hermes-xxxxx
-```
-
-Then in `connections.json`:
-```json
-"apiKeyRef": "env:OPENROUTER_API_KEY"
-```
-
-API keys are **never exposed to the browser** — all polling happens server-side.
-
----
-
-## API Routes
-
-| Route | Method | Description |
-|-------|--------|-------------|
-| `/api/status` | GET | Poll all enabled connections, return status + summary |
-| `/api/connections` | GET | List all connections (keys masked) |
-| `/api/connections` | POST | Create a new connection |
-| `/api/connections/[id]` | PATCH | Update a connection |
-| `/api/connections/[id]` | DELETE | Remove a connection |
-| `/api/test-inference` | POST | Run test inference (TTFT + tokens/sec) |
-| `/api/ollama/unload` | POST | Unload an Ollama model to free VRAM |
-
----
+| Type | Purpose |
+|---|---|
+| `openai-compat` | Any OpenAI-compatible API (vLLM, LM Studio, LocalAI, llama.cpp server…) |
+| `ollama` | Local Ollama engine |
+| `openrouter` | OpenRouter cloud routing |
+| `hermes` | Hermes gateway |
+| `hindsight` | Hindsight memory system |
+| `gpu-node` | GPU telemetry node |
+| `proxmox` | Proxmox VE hypervisor (read-only PVEAuditor token) |
+| `services` | HTTP/HTTPS/TCP/UDP endpoint watchlist |
 
 ## Architecture
 
@@ -225,39 +85,24 @@ API keys are **never exposed to the browser** — all polling happens server-sid
 src/
 ├── app/
 │   ├── api/
-│   │   ├── status/route.ts          # Parallel status polling
-│   │   ├── connections/route.ts     # CRUD (masked keys)
-│   │   ├── connections/[id]/route.ts
-│   │   ├── test-inference/route.ts  # Streaming TTFT measurement
-│   │   └── ollama/unload/route.ts   # VRAM freeing
-│   ├── layout.tsx                   # Root layout (Geist fonts, dark theme)
-│   ├── page.tsx                     # Dashboard entry
-│   └── globals.css                  # Obsidian design system
-├── lib/
-│   ├── types.ts                     # All TypeScript types
-│   ├── config.ts                    # JSON config loader, API key resolver
-│   ├── demo-data.ts                 # Mock telemetry for Demo Mode
-│   └── adapters/
-│       ├── registry.ts              # ProviderType → adapter mapping
-│       ├── openai-compat.ts         # Strata/vLLM/LM Studio
-│       ├── ollama.ts                # Ollama with VRAM tracking
-│       ├── openrouter.ts            # OpenRouter credits/spend
-│       ├── hermes.ts                # Agent gateway
-│       ├── hindsight.ts             # Memory store
-│       └── generic.ts               # HTTP health check
-└── components/
-    ├── DashboardProvider.tsx         # Client context (polling, demo mode, CRUD)
-    ├── DashboardPage.tsx            # Main layout + header
-    ├── OverviewStrip.tsx            # Summary bar
-    ├── TopologyMap.tsx              # Interactive SVG diagram
-    ├── ServiceCard.tsx              # Provider-aware cards
-    ├── Sparkline.tsx                # Inline SVG latency sparkline
-    ├── DetailsDrawer.tsx            # Slide-over detail panel
-    ├── ConnectionModal.tsx          # Add/Edit connection form
-    └── CommandPalette.tsx           # Ctrl+K launcher
+│   │   ├── connections/        # CRUD for connections.json
+│   │   ├── cards/order         # Card rearrangement persistence
+│   │   ├── status/             # Aggregated provider polling
+│   │   ├── proxmox/[id]/       # Normalized Proxmox snapshots
+│   │   ├── services/[id]/      # Endpoint health-check proxy
+│   │   ├── topology/           # Graph edges
+│   │   ├── hindsight/          # Memory system stats
+│   │   └── test-connection/    # Shared provider health probe
+│   └── page.tsx                # Dashboard
+├── components/                 # Cards, drawer, modals, constellation, topology
+├── hooks/                      # Polling, activity feed, page visibility
+└── lib/
+    ├── adapters/               # One adapter per provider type
+    ├── demo-data.ts            # Demo mode fixtures
+    └── types.ts                # Shared schema
 ```
 
----
+All provider logic lives behind server-side API routes and a single adapter registry, so adding a new provider type is one adapter + one preset.
 
 ## License
 
