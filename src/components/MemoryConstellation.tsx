@@ -206,17 +206,16 @@ export function MemoryConstellation({
 
       // --- Ambient rotation ---
       // Target velocity: ~0.05 rad/s when rotating, 0 when paused.
-      // Smart pause: dragging, hovering, or selecting suppresses rotation
-      // in interactive mode; the Pause/Play button toggles it explicitly.
+      // Smart pause: dragging or hovering suppresses rotation, and an
+      // explicit selection freezes it completely (the graph locks in place
+      // while a memory is inspected). The Pause/Play button toggles it.
       const tabHidden = document.hidden;
-      const interacting =
-        mode === "interactive" &&
-        (dragRef.current.dragging ||
-          hoveredRef.current !== null ||
-          selectedRef.current !== null);
       const rotationEnabled =
-        !tabHidden && !reducedMotion && !(mode === "interactive" && pausedRef.current) && !interacting;
-      const targetVelocity = rotationEnabled ? 0.05 : 0;
+        !tabHidden && !(mode === "interactive" && pausedRef.current);
+      const selectionFrozen =
+        mode === "interactive" && selectedRef.current !== null;
+      const targetVelocity =
+        rotationEnabled && !selectionFrozen ? 0.05 : 0;
       // Smooth ease toward target (exponential approach, ~0.5s time constant)
       const rot = rotationRef.current;
       rot.velocity += (targetVelocity - rot.velocity) * Math.min(1, dt * 2);
