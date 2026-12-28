@@ -63,6 +63,8 @@ export function findConnection(id: string): ConnectionConfig | undefined {
 /**
  * Resolve an apiKeyRef to the actual key.
  * Supports "env:VAR_NAME" pattern. Returns null if no ref or env var not set.
+ * Raw keys typed directly into the form are stored server-side in
+ * connections.json (which is gitignored) and returned as-is.
  */
 export function resolveApiKey(connection: ConnectionConfig): string | null {
   if (!connection.apiKeyRef) return null;
@@ -70,7 +72,6 @@ export function resolveApiKey(connection: ConnectionConfig): string | null {
     const envVar = connection.apiKeyRef.slice(4);
     return process.env[envVar] ?? null;
   }
-  // If we ever store local keys server-side, they'd go here
   return connection.apiKeyRef;
 }
 

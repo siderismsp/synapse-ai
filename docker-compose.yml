@@ -16,7 +16,8 @@ services:
       dockerfile: Dockerfile
     container_name: synapse
     ports:
-      - "3000:3000"
+      # Host 3010 → container 3000 (avoids clashing with other apps on 3000)
+      - "3010:3000"
     volumes:
       # Persist user connections across container rebuilds
       - ./data:/app/data
