@@ -65,7 +65,12 @@ export function Sparkline({
   const gradientId = useId();
 
   return (
-    <svg width={width} height={height} className="block">
+    <svg
+      width={width}
+      height={height}
+      className="block"
+      style={{ overflow: "visible" }}
+    >
       <defs>
         <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor={color} stopOpacity={0.25} />
@@ -90,7 +95,7 @@ export function Sparkline({
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      {/* Latest value dot */}
+      {/* Latest value dot (inset so it isn't clipped at the right edge) */}
       {data.length > 1 && (() => {
         const dataMin = Math.min(...data);
         const dataMax = Math.max(...data);
@@ -101,7 +106,7 @@ export function Sparkline({
         const range = max - min || 1;
         const lastVal = data[data.length - 1];
         const y = height - ((lastVal - min) / range) * (height - 4) - 2;
-        return <circle cx={width} cy={y} r={2.5} fill={color} />;
+        return <circle cx={width - 3} cy={y} r={2.5} fill={color} />;
       })()}
     </svg>
   );
