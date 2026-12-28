@@ -1,4 +1,15 @@
 services:
+  # One-shot helper: makes the host ./data bind mount writable by the
+  # container's non-root user (uid 1001). Bind mounts keep host ownership,
+  # so without this the app gets EACCES when seeding connections.json.
+  fix-data-perms:
+    image: alpine:3.20
+    user: root
+    volumes:
+      - ./data:/app/data
+    command: ["chown", "-R", "1001:1001", "/app/data"]
+    restart: "no"
+
   synapse:
     build:
       context: .
@@ -9,6 +20,9 @@ services:
     volumes:
       # Persist user connections across container rebuilds
       - ./data:/app/data
+    depends_on:
+      fix-data-perms:
+        condition: service_completed_successfully
     env_file:
       # Load API keys and secrets from .env (gitignored, optional)
       - path: .env

@@ -36,7 +36,10 @@ COPY --from=builder /app/public ./public
 # Copy example connections (seeded on first run by config.ts)
 COPY --from=builder /app/data/connections.example.json ./data/connections.example.json
 
-# Ensure data directory is writable by the non-root user
+# Create non-root user and ensure the data directory is writable.
+# NOTE: docker-compose bind-mounts ./data over /app/data, so the image-side
+# chown does NOT apply — the mounted directory must be writable by uid 1001
+# on the host (compose runs a small chown helper for this).
 RUN mkdir -p /app/data && chown -R nextjs:nextjs /app/data
 
 USER nextjs
