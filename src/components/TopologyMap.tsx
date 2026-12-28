@@ -6,9 +6,12 @@ import {
   Background,
   BackgroundVariant,
   BaseEdge,
+  ConnectionMode,
   Handle,
   Position,
   useEdgesState,
+  useReactFlow,
+  getSmoothStepPath,
   type Node,
   type Edge,
   type NodeProps,
@@ -30,6 +33,7 @@ import {
 } from "lucide-react";
 
 const COLLAPSE_KEY = "synapse-topology-collapsed";
+const POSITION_KEY = "synapse-topology-positions";
 
 interface TopologyMapProps {
   onNodeClick: (connectionId: string) => void;
@@ -56,6 +60,34 @@ const NODE_W = 170;
 const NODE_H = 44;
 const GRID = 20;
 
+/** Viewport bounds for the topology canvas */
+const TRANSLATE_EXTENT: [[number, number], [number, number]] = [
+  [-100, -100],
+  [1400, 800],
+];
+const NODE_EXTENT: [[number, number], [number, number]] = [
+  [-50, -50],
+  [1350, 750],
+];
+
+type NodePositionMap = Record<string, { x: number; y: number }>;
+
+function loadStoredPositions(): NodePositionMap {
+  try {
+    const raw = localStorage.getItem(POSITION_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === "object") return parsed as NodePositionMap;
+  } catch {
+    // non-critical
+  }
+  return {};
+}
+
+function autoPosition(i: number): { x: number; y: number } {
+  return { x: 60 + i * (NODE_W + 90), y: 80 + (i % 2) * 50 };
+}
+
 // --- Custom node card ---
 
 type SynapseNodeData = {
@@ -63,6 +95,13 @@ type SynapseNodeData = {
   category: string;
   status: string;
 };
+
+const HANDLE_POSITIONS = [
+  { id: "top", position: Position.Top },
+  { id: "right", position: Position.Right },
+  { id: "bottom", position: Position.Bottom },
+  { id: "left", position: Position.Left },
+] as const;
 
 function SynapseNode({ data, selected }: NodeProps) {
   const d = data as unknown as SynapseNodeData;
@@ -83,20 +122,19 @@ function SynapseNode({ data, selected }: NodeProps) {
         gap: 8,
         padding: "0 10px",
         boxShadow: selected ? `0 0 12px ${color}44` : "none",
+        transition: "none",
       }}
     >
-      <Handle
-        type="target"
-        position={Position.Left}
-        id="left"
-        className="synapse-flow-handle"
-      />
-      <Handle
-        type="source"
-        position={Position.Right}
-        id="right"
-        className="synapse-flow-handle"
-      />
+      {/* 4-sided connection anchors — loose connection mode picks any side */}
+      {HANDLE_POSITIONS.map((h) => (
+        <Handle
+          key={h.id}
+          type="source"
+          position={h.position}
+          id={h.id}
+          className="synapse-flow-handle"
+        />
+      ))}
       <span
         className={d.status === "online" ? "led-pulse" : ""}
         style={{
@@ -126,9 +164,10 @@ function SynapseNode({ data, selected }: NodeProps) {
   );
 }
 
+// Defined at module scope so React Flow never remounts nodes on re-render
 const nodeTypes = { synapse: SynapseNode };
 
-// --- Custom edge: smooth bezier, animated cyan dot when live ---
+// --- Custom edge: smoothstep, animated cyan dot when live ---
 
 type SynapseEdgeData = { active: boolean };
 
@@ -139,16 +178,23 @@ function SynapseEdge({
   id,
   sourceX,
   sourceY,
+  sourcePosition,
   targetX,
   targetY,
+  targetPosition,
   data,
   selected,
 }: EdgeProps) {
   const d = (data ?? {}) as SynapseEdgeData;
-  const path = useMemo(() => {
-    const midX = sourceX + (targetX - sourceX) / 2;
-    return `M ${sourceX} ${sourceY} C ${midX} ${sourceY}, ${midX} ${targetY}, ${targetX} ${targetY}`;
-  }, [sourceX, sourceY, targetX, targetY]);
+  const [path] = getSmoothStepPath({
+    sourceX,
+    sourceY,
+    sourcePosition,
+    targetX,
+    targetY,
+    targetPosition,
+    borderRadius: 12,
+  });
 
   const stroke = selected
     ? "#FB7185"
@@ -161,6 +207,7 @@ function SynapseEdge({
       <BaseEdge
         id={id}
         path={path}
+        className="synapse-flow-edge"
         style={{ stroke, strokeWidth: selected ? 1.8 : 1.5 }}
       />
       {d.active && !selected && (
@@ -172,6 +219,7 @@ function SynapseEdge({
   );
 }
 
+// Defined at module scope so React Flow never remounts edges on re-render
 const edgeTypes = { synapse: SynapseEdge };
 
 function SynapseConnectionLine({ fromX, fromY, toX, toY }: ConnectionLineComponentProps) {
@@ -188,24 +236,68 @@ function SynapseConnectionLine({ fromX, fromY, toX, toY }: ConnectionLineCompone
   );
 }
 
+// --- Auto-pick the nearest side handles from relative node positions ---
+
+const SIDE_OFFSETS: Record<string, { dx: number; dy: number }> = {
+  top: { dx: 0, dy: -NODE_H / 2 },
+  bottom: { dx: 0, dy: NODE_H / 2 },
+  left: { dx: -NODE_W / 2, dy: 0 },
+  right: { dx: NODE_W / 2, dy: 0 },
+};
+
+function nearestHandles(
+  source: { x: number; y: number },
+  target: { x: number; y: number },
+): { sourceHandle: string; targetHandle: string } {
+  const cx = source.x + NODE_W / 2;
+  const cy = source.y + NODE_H / 2;
+  const tx = target.x + NODE_W / 2;
+  const ty = target.y + NODE_H / 2;
+  let bestSource = "right";
+  let bestTarget = "left";
+  let bestDist = Infinity;
+  for (const [sh, so] of Object.entries(SIDE_OFFSETS)) {
+    for (const [th, to] of Object.entries(SIDE_OFFSETS)) {
+      const ax = cx + so.dx;
+      const ay = cy + so.dy;
+      const bx = tx + to.dx;
+      const by = ty + to.dy;
+      const dist = (ax - bx) ** 2 + (ay - by) ** 2;
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestSource = sh;
+        bestTarget = th;
+      }
+    }
+  }
+  return { sourceHandle: bestSource, targetHandle: bestTarget };
+}
+
 // --- Editor canvas ---
 
 function TopologyEditor({
   connections,
   editMode,
   onNodeClick,
-  onEditChange,
 }: {
   connections: MaskedConnection[];
   editMode: boolean;
   onNodeClick: (connectionId: string) => void;
-  onEditChange: (entering: boolean) => void;
 }) {
   const { status, refresh, logActivity } = useDashboard();
+  const { fitView } = useReactFlow();
   const [nodes, setNodes] = useState<Node[]>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<SynapseEdge>([]);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const didFitRef = useRef(false);
+
+  // One-time fitView on first mount with nodes present
+  useEffect(() => {
+    if (didFitRef.current || nodes.length === 0) return;
+    didFitRef.current = true;
+    fitView({ padding: 0.2 });
+  }, [nodes, fitView]);
 
   const onConnect: OnConnect = useCallback(
     (params) => {
@@ -219,8 +311,8 @@ function TopologyEditor({
             id,
             source: params.source!,
             target: params.target!,
-            sourceHandle: "right",
-            targetHandle: "left",
+            sourceHandle: params.sourceHandle ?? null,
+            targetHandle: params.targetHandle ?? null,
             type: "synapse",
             data: { active: false },
           },
@@ -253,61 +345,95 @@ function TopologyEditor({
     return () => window.removeEventListener("keydown", onKey);
   }, [editMode, setEdges]);
 
-  // Sync nodes from connections + live status; keep drag positions while editing
+  // Sync nodes from connections + live status.
+  // Priority: server-saved position > localStorage drag > previous state > auto.
+  // Poll ticks only refresh `data` — positions are never overwritten.
   useEffect(() => {
     const statusMap = new Map(
       (status?.nodes ?? []).map((n) => [n.connectionId, n.status]),
     );
     setNodes((prev) => {
       const prevMap = new Map(prev.map((n) => [n.id, n]));
-      return connections.map((conn, i) => ({
-        id: conn.id,
-        type: "synapse",
-        position:
+      const stored = loadStoredPositions();
+      return connections.map((conn, i) => {
+        const prevNode = prevMap.get(conn.id);
+        const position =
           conn.position ??
-          prevMap.get(conn.id)?.position ?? {
-            x: 60 + i * (NODE_W + 90),
-            y: 80 + (i % 2) * 50,
-          },
-        data: {
+          stored[conn.id] ??
+          prevNode?.position ??
+          autoPosition(i);
+        const data: SynapseNodeData = {
           label: conn.name,
           category: conn.category,
           status: statusMap.get(conn.id) ?? "offline",
-        } satisfies SynapseNodeData,
-        draggable: editMode,
-        selectable: true,
-      }));
+        };
+        // Data unchanged (common case) → keep the exact node object so React
+        // Flow doesn't re-render or re-measure it on every poll tick.
+        if (
+          prevNode &&
+          JSON.stringify(prevNode.data) === JSON.stringify(data) &&
+          prevNode.draggable === editMode &&
+          JSON.stringify(prevNode.position) === JSON.stringify(position)
+        ) {
+          return prevNode;
+        }
+        return {
+          id: conn.id,
+          type: "synapse",
+          position,
+          data,
+          draggable: editMode,
+          selectable: true,
+        };
+      });
     });
   }, [connections, status, editMode, setNodes]);
 
-  // Persist dragged positions into local node state on drag stop
+  // Persist dragged positions on drag stop (state + localStorage)
   const onNodeDragStop = useCallback(
     (_: unknown, node: Node) => {
       setNodes((prev) =>
         prev.map((n) => (n.id === node.id ? { ...n, position: node.position } : n)),
       );
+      try {
+        const stored = loadStoredPositions();
+        stored[node.id] = { x: Math.round(node.position.x), y: Math.round(node.position.y) };
+        localStorage.setItem(POSITION_KEY, JSON.stringify(stored));
+      } catch {
+        // non-critical
+      }
     },
     [setNodes],
   );
 
-  // Sync edges from connectsTo; keep locally-drawn (unsaved) edges
+  // Sync edges from connectsTo; keep locally-drawn (unsaved) edges.
+  // Auto-generated edges pick nearest side handles from current positions.
   useEffect(() => {
     const ids = new Set(connections.map((c) => c.id));
     setEdges((prev) => {
+      const prevMap = new Map(prev.map((e) => [e.id, e]));
+      const nodeMap = new Map(nodes.map((n) => [n.id, n]));
       const fresh: SynapseEdge[] = [];
       for (const conn of connections) {
         for (const target of conn.connectsTo) {
-          if (ids.has(target)) {
-            fresh.push({
-              id: `${conn.id}->${target}`,
-              source: conn.id,
-              target,
-              sourceHandle: "right",
-              targetHandle: "left",
-              type: "synapse",
-              data: { active: false },
-            });
+          if (!ids.has(target)) continue;
+          const prevEdge = prevMap.get(`${conn.id}->${target}`);
+          if (prevEdge) {
+            fresh.push(prevEdge);
+            continue;
           }
+          const sp = nodeMap.get(conn.id)?.position ?? autoPosition(0);
+          const tp = nodeMap.get(target)?.position ?? autoPosition(1);
+          const { sourceHandle, targetHandle } = nearestHandles(sp, tp);
+          fresh.push({
+            id: `${conn.id}->${target}`,
+            source: conn.id,
+            target,
+            sourceHandle,
+            targetHandle,
+            type: "synapse",
+            data: { active: false },
+          });
         }
       }
       const freshIds = new Set(fresh.map((e) => e.id));
@@ -320,9 +446,10 @@ function TopologyEditor({
       for (const e of fresh) merged.set(e.id, e);
       return [...merged.values()];
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connections, setEdges]);
 
-  // Live edge animation state follows endpoint health
+  // Live edge animation state follows endpoint health (data-only merge)
   useEffect(() => {
     if (!status) return;
     const statusMap = new Map(
@@ -330,27 +457,26 @@ function TopologyEditor({
     );
     setEdges((prev) =>
       prev.map((e) => {
-        const active =
-          (e.data as SynapseEdgeData | undefined)?.active ?? false;
-        const saved = active; // saved edges animate when both endpoints online
-        if (!saved) return e;
+        const cur = e.data as SynapseEdgeData | undefined;
         const bothOnline =
           statusMap.get(e.source) === "online" && statusMap.get(e.target) === "online";
-        const cur = e.data as SynapseEdgeData | undefined;
         if (cur?.active === bothOnline) return e;
         return { ...e, data: { active: bothOnline } };
       }),
     );
   }, [status, setEdges]);
 
-  const handleAutoLayout = () => {
+  const handleAutoLayout = useCallback(() => {
+    try {
+      localStorage.removeItem(POSITION_KEY);
+    } catch {
+      // non-critical
+    }
     setNodes((prev) =>
-      prev.map((n, i) => ({
-        ...n,
-        position: { x: 60 + i * (NODE_W + 90), y: 80 + (i % 2) * 50 },
-      })),
+      prev.map((n, i) => ({ ...n, position: autoPosition(i) })),
     );
-  };
+    setTimeout(() => fitView({ padding: 0.2 }), 0);
+  }, [setNodes, fitView]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -372,6 +498,12 @@ function TopologyEditor({
         body: JSON.stringify({ positions, connectsTo }),
       });
       if (!res.ok) throw new Error(`Save failed (${res.status})`);
+      // Persist dragged positions locally too (server copy wins after reload)
+      try {
+        localStorage.setItem(POSITION_KEY, JSON.stringify(positions));
+      } catch {
+        // non-critical
+      }
       // Refresh the stack so the new positions/edges persist across reloads
       await refresh();
       logActivity({
@@ -389,8 +521,6 @@ function TopologyEditor({
     }
   };
 
-  void onEditChange;
-
   return (
     <div className="relative w-full h-full">
       {editMode && (
@@ -398,10 +528,10 @@ function TopologyEditor({
           <button
             onClick={handleAutoLayout}
             className="flex items-center gap-1 px-2 py-1 rounded-md bg-[#11141D]/90 border border-white/[0.1] text-[10px] text-gray-400 hover:text-gray-200 transition-colors"
-            title="Auto-arrange nodes"
+            title="Reset layout: auto-arrange nodes and fit view"
           >
             <LayoutGrid size={11} />
-            Auto-Layout
+            Reset Layout
           </button>
           <button
             onClick={handleSave}
@@ -428,8 +558,12 @@ function TopologyEditor({
         }}
         onNodeDragStop={onNodeDragStop}
         connectionLineComponent={SynapseConnectionLine}
+        connectionMode={ConnectionMode.Loose}
         fitView
-        fitViewOptions={{ padding: 0.25 }}
+        fitViewOptions={{ padding: 0.2 }}
+        autoPanOnNodeDrag={false}
+        translateExtent={TRANSLATE_EXTENT}
+        nodeExtent={NODE_EXTENT}
         nodesDraggable={editMode}
         nodesConnectable={editMode}
         elementsSelectable={editMode}
@@ -439,8 +573,8 @@ function TopologyEditor({
         deleteKeyCode={null}
         zoomOnScroll={false}
         zoomOnDoubleClick={false}
-        minZoom={0.4}
-        maxZoom={1.6}
+        minZoom={0.5}
+        maxZoom={1.5}
         proOptions={{ hideAttribution: true }}
       >
         <Background
@@ -481,10 +615,12 @@ export function TopologyMap({ onNodeClick }: TopologyMapProps) {
     });
   };
 
-  if (!status || connections.length === 0) return null;
+  const onlineCount = status
+    ? status.nodes.filter((n) => n.status === "online").length
+    : 0;
+  const totalCount = status?.nodes.length ?? 0;
 
-  const onlineCount = status.nodes.filter((n) => n.status === "online").length;
-  const totalCount = status.nodes.length;
+  if (connections.length === 0) return null;
 
   // Collapsed: thin header bar (the editor canvas stays unmounted so it
   // consumes zero CPU while collapsed)
@@ -554,7 +690,6 @@ export function TopologyMap({ onNodeClick }: TopologyMapProps) {
           connections={connections}
           editMode={editMode}
           onNodeClick={onNodeClick}
-          onEditChange={setEditMode}
         />
       </div>
     </div>

@@ -22,6 +22,16 @@ export function OverviewStrip() {
 
   const { summary, nodes } = status;
 
+  // Aggregate all services-watchlist endpoint results across nodes
+  const serviceStats = { up: 0, total: 0 };
+  for (const node of nodes) {
+    if (!node.services) continue;
+    for (const ep of node.services.endpoints) {
+      serviceStats.total += 1;
+      if (ep.status !== "red") serviceStats.up += 1;
+    }
+  }
+
   // Collect all loaded models across all nodes
   const allModels: { nodeId: string; modelId: string; vram?: number }[] = [];
   for (const node of nodes) {
@@ -57,6 +67,32 @@ export function OverviewStrip() {
           </span>
         )}
       </div>
+
+      {/* Network services watchlist summary */}
+      {serviceStats.total > 0 && (
+        <>
+          <div className="h-4 w-px bg-white/[0.06]" />
+          <div className="flex items-center gap-2">
+            <Circle
+              size={8}
+              className={
+                serviceStats.up === serviceStats.total
+                  ? "text-emerald"
+                  : serviceStats.up > 0
+                    ? "text-amber"
+                    : "text-rose"
+              }
+              fill="currentColor"
+            />
+            <span className="telemetry text-gray-400">
+              <span className="text-emerald font-semibold">{serviceStats.up}</span>
+              <span className="text-gray-600 mx-1">/</span>
+              <span className="text-gray-500">{serviceStats.total}</span>
+              <span className="ml-1.5 text-gray-500">services online</span>
+            </span>
+          </div>
+        </>
+      )}
 
       {/* Separator */}
       <div className="h-4 w-px bg-white/[0.06]" />

@@ -90,18 +90,45 @@ body {
 }
 
 /* --- React Flow topology editor --- */
+/* 4-sided handle anchors: subtle low-opacity dots by default, enlarged and
+   bright on node hover or while a connection drag is in progress */
 .synapse-flow-handle {
+  width: 5px !important;
+  height: 5px !important;
+  background: #64748B !important;
+  border: 1px solid #090B10 !important;
+  border-radius: 50% !important;
+  opacity: 0.35;
+  transition:
+    opacity 0.15s ease,
+    width 0.15s ease,
+    height 0.15s ease,
+    background 0.15s ease;
+}
+
+/* Reveal + enlarge handles on node hover (edit mode) */
+.topology-editing .react-flow__node:hover .synapse-flow-handle {
+  opacity: 0.9;
   width: 8px !important;
   height: 8px !important;
   background: #22D3EE !important;
-  border: 2px solid #090B10 !important;
-  opacity: 0;
-  transition: opacity 0.15s ease;
 }
 
-/* Reveal handles only in edit mode (parent carries .topology-editing) */
-.topology-editing .synapse-flow-handle {
+/* While dragging a connection, keep all handles visible & highlighted */
+.react-flow__container.connecting .synapse-flow-handle,
+.react-flow:has(.react-flow__connectionline) .synapse-flow-handle {
   opacity: 1;
+  width: 8px !important;
+  height: 8px !important;
+  background: #22D3EE !important;
+}
+
+/* Edge hover highlight */
+.react-flow__edge .synapse-flow-edge {
+  transition: stroke 0.15s ease;
+}
+.react-flow__edge:hover .synapse-flow-edge {
+  stroke: rgba(34, 211, 238, 0.7) !important;
 }
 
 .react-flow__edge.selected path {
