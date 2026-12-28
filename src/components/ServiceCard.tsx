@@ -890,6 +890,238 @@ function ServicesCompactPanel({
   );
 }
 
+/** Compact engine panel for local-engine (OpenAI-compatible) cards:
+ *  model rows with per-model metadata (ctx window, modalities) + a stats
+ *  strip from the real /v1/models payload. */
+function EngineCompactPanel({ nodeStatus }: { nodeStatus: ProviderStatusResult }) {
+  const models = nodeStatus.loadedModels ?? [];
+  const raw =
+    nodeStatus.rawPayload && typeof nodeStatus.rawPayload === "object"
+      ? (nodeStatus.rawPayload as Record<string, unknown>)
+      : null;
+
+  // Engine stats from the real payload, if the engine exposes them
+  const objectField = (keys: string[]): string | null => {
+    if (!raw) return null;
+    for (const k of keys) {
+      const v = raw[k];
+      if (typeof v === "string" || typeof v === "number") return String(v);
+    }
+    return null;
+  };
+  const engineVersion = objectField(["version", "server_version", "engine_version"]);
+
+  const stats: [string, string][] = [];
+  stats.push(["Models", String(nodeStatus.totalModelsInstalled ?? models.length)]);
+  const maxCtx = models.reduce(
+    (max, m) => Math.max(max, m.contextLength ?? 0),
+    0,
+  );
+  if (maxCtx > 0) stats.push(["Max ctx", formatCtx(maxCtx)]);
+  if (engineVersion) stats.push(["Engine", engineVersion]);
+
+  const modalities = new Set<string>();
+  for (const m of models) for (const mod of m.modalities ?? []) modalities.add(mod);
+
+  return (
+    <div className="flex flex-col gap-2">
+      {/* Engine stats strip */}
+      <div className="grid grid-cols-3 gap-2">
+        {stats.map(([label, value]) => (
+          <div
+            key={label}
+            className="flex flex-col gap-0.5 px-2 py-1 rounded-md bg-white/[0.03] border border-white/[0.05]"
+          >
+            <span className="text-[9px] uppercase tracking-wider text-gray-600">
+              {label}
+            </span>
+            <span className="telemetry text-[11px] text-gray-300 truncate" title={value}>
+              {value}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      {/* Model rows with metadata badges */}
+      {models.length === 0 ? (
+        <span className="text-xs text-gray-600">No models loaded</span>
+      ) : (
+        <div className="flex flex-col gap-1">
+          {models.slice(0, 6).map((m) => (
+            <div key={m.id} className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Circle
+                  size={6}
+                  className={nodeStatus.status === "online" ? "bg-emerald" : "bg-gray-600"}
+                  fill="currentColor"
+                />
+                <span className="text-xs text-gray-300 truncate telemetry" title={m.id}>
+                  {m.id}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                {m.contextLength != null && (
+                  <span className="text-[9px] px-1 py-0.5 rounded bg-white/[0.05] border border-white/[0.06] text-gray-500 telemetry">
+                    {formatCtx(m.contextLength)} ctx
+                  </span>
+                )}
+                {m.modalities?.map((mod) => (
+                  <span
+                    key={mod}
+                    className="text-[9px] px-1 py-0.5 rounded bg-cyan/[0.07] border border-cyan/15 text-cyan/70"
+                    title={`Modality: ${mod}`}
+                  >
+                    {mod}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ))}
+          {models.length > 6 && (
+            <span className="text-[10px] text-gray-600 telemetry">
+              +{models.length - 6} more
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Modality summary when any model reports modalities */}
+      {modalities.size > 0 && (
+        <span className="text-[10px] text-gray-600 telemetry truncate">
+          {[...modalities].join(" · ")}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Compact panel for agent cards (Hermes): keeps version/gateway/platforms/
+ *  sessions/links/last-check, adds a platform-connect pill strip and linked
+ * -node status list from real gateway payload + connection data. */
+function AgentCompactPanel({
+  nodeStatus,
+  connection,
+}: {
+  nodeStatus: ProviderStatusResult;
+  connection: MaskedConnection;
+}) {
+  const raw =
+    nodeStatus.rawPayload && typeof nodeStatus.rawPayload === "object"
+      ? (nodeStatus.rawPayload as Record<string, unknown>)
+      : {};
+  const version = typeof raw._version === "string" ? raw._version : null;
+  const platforms =
+    raw._platforms != null && typeof raw._platforms === "object"
+      ? (raw._platforms as { configured?: number; connected?: number })
+      : null;
+  const connectsTo = connection.connectsTo ?? [];
+
+  // Component states from the Hermes gateway payload (real fields only)
+  const comps =
+    raw.components != null && typeof raw.components === "object"
+      ? (raw.components as Record<string, Record<string, unknown>>)
+      : undefined;
+  const componentRows: [string, string][] = [];
+  if (comps) {
+    for (const [name, comp] of Object.entries(comps)) {
+      const state =
+        typeof comp.state === "string"
+          ? comp.state
+          : typeof comp.status === "string"
+            ? comp.status
+            : null;
+      if (state) componentRows.push([name, state]);
+    }
+  }
+
+  const cells: [string, React.ReactNode][] = [];
+  if (version) cells.push(["Version", version]);
+  if (nodeStatus.gatewayStatus)
+    cells.push(["Gateway", nodeStatus.gatewayStatus]);
+  if (platforms) {
+    cells.push([
+      "Platforms",
+      <span key="plat">
+        <span className="text-emerald">
+          {platforms.connected ?? 0}/{platforms.configured ?? 0}
+        </span>{" "}
+        connected
+      </span>,
+    ]);
+  }
+  if (nodeStatus.activeSessions != null)
+    cells.push(["Sessions", String(nodeStatus.activeSessions)]);
+
+  return (
+    <div className="flex flex-col gap-2">
+      {/* Structured stat grid */}
+      {cells.length > 0 && (
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+          {cells.map(([label, value]) => (
+            <div key={label} className="flex flex-col gap-0.5 min-w-0">
+              <span className="text-[9px] uppercase tracking-wider text-gray-600">
+                {label}
+              </span>
+              <span className="text-[11px] text-gray-300 telemetry truncate">
+                {value}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Gateway component pills (VAULT-style compact list) */}
+      {componentRows.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {componentRows.slice(0, 8).map(([name, state]) => (
+            <span
+              key={name}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.06] text-[9px] telemetry text-gray-400"
+              title={`${name}: ${state}`}
+            >
+              <Circle
+                size={5}
+                className={
+                  state === "ok" || state === "up" || state === "running" || state === "healthy"
+                    ? "bg-emerald"
+                    : state === "degraded" || state === "warning"
+                      ? "bg-amber"
+                      : "bg-rose"
+                }
+                fill="currentColor"
+              />
+              {name}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* Linked nodes (topology connectsTo) */}
+      {connectsTo.length > 0 && (
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="text-[9px] uppercase tracking-wider text-gray-600 shrink-0">
+            Links
+          </span>
+          <span className="telemetry text-[10px] text-gray-500 truncate" title={connectsTo.join(", ")}>
+            {connectsTo.length} connection{connectsTo.length > 1 ? "s" : ""}
+          </span>
+        </div>
+      )}
+
+      {/* Last check */}
+      {nodeStatus.timestamp && (
+        <span className="text-[10px] text-gray-600 telemetry">
+          Last check{" "}
+          {new Date(nodeStatus.timestamp).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          })}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function TelemetryBlock({
   connection,
   nodeStatus,
@@ -926,6 +1158,18 @@ function TelemetryBlock({
   // Services watchlist: per-endpoint status rows
   if (connection.type === "services") {
     return <ServicesCompactPanel connection={connection} nodeStatus={nodeStatus} />;
+  }
+
+  // Local LLM engine (Strata / vLLM / llama-server): model rows with per-model
+  // metadata + a compact engine stats strip from /v1/models. Ollama keeps its
+  // VRAM/unload layout below; GPU nodes keep the GPU panel.
+  if (
+    connection.category === "local-engine" &&
+    connection.type !== "openrouter" &&
+    connection.type !== "ollama" &&
+    nodeStatus.loadedModels
+  ) {
+    return <EngineCompactPanel nodeStatus={nodeStatus} />;
   }
 
   // Local LLM cards (local-engine template)
@@ -1089,67 +1333,7 @@ function TelemetryBlock({
   // Agent / Memory / Generic cards
   // Structured summary for agents: version, gateway, platforms, links, last check
   if (connection.type === "hermes" || connection.category === "agent") {
-    const raw =
-      nodeStatus.rawPayload && typeof nodeStatus.rawPayload === "object"
-        ? (nodeStatus.rawPayload as Record<string, unknown>)
-        : {};
-    const version = typeof raw._version === "string" ? raw._version : null;
-    const platforms =
-      raw._platforms != null && typeof raw._platforms === "object"
-        ? (raw._platforms as { configured?: number; connected?: number })
-        : null;
-    const connectsTo = connection.connectsTo ?? [];
-
-    const cells: [string, React.ReactNode][] = [];
-    if (version) cells.push(["Version", version]);
-    if (nodeStatus.gatewayStatus)
-      cells.push(["Gateway", nodeStatus.gatewayStatus]);
-    if (platforms) {
-      cells.push([
-        "Platforms",
-        <span key="plat">
-          <span className="text-emerald">
-            {platforms.connected ?? 0}/{platforms.configured ?? 0}
-          </span>{" "}
-          connected
-        </span>,
-      ]);
-    }
-    if (nodeStatus.activeSessions != null)
-      cells.push(["Sessions", String(nodeStatus.activeSessions)]);
-    if (connectsTo.length > 0) {
-      cells.push([
-        "Links",
-        <span key="links" className="truncate" title={connectsTo.join(", ")}>
-          {connectsTo.length} connection{connectsTo.length > 1 ? "s" : ""}
-        </span>,
-      ]);
-    }
-    if (nodeStatus.timestamp) {
-      const t = new Date(nodeStatus.timestamp);
-      cells.push([
-        "Last check",
-        t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      ]);
-    }
-
-    if (cells.length > 0) {
-      return (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
-          {cells.map(([label, value]) => (
-            <div key={label} className="flex flex-col gap-0.5 min-w-0">
-              <span className="text-[9px] uppercase tracking-wider text-gray-600">
-                {label}
-              </span>
-              <span className="text-[11px] text-gray-300 telemetry truncate">
-                {value}
-              </span>
-            </div>
-          ))}
-        </div>
-      );
-    }
-    // Fall through to generic metrics if nothing structured was extracted
+    return <AgentCompactPanel nodeStatus={nodeStatus} connection={connection} />;
   }
 
   const metrics: [string, React.ReactNode][] = [];

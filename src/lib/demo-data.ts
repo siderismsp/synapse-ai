@@ -33,6 +33,7 @@ export function generateDemoStatus(): StatusResponse {
         { id: "strata-llama-3.1-8b", contextLength: 131072, modalities: ["text"] },
       ],
       totalModelsInstalled: 4,
+      rawPayload: { object: "list", version: "0.9.2" },
     },
     {
       connectionId: "ollama-primary",
@@ -77,6 +78,16 @@ export function generateDemoStatus(): StatusResponse {
       timestamp: now,
       activeSessions: 3,
       gatewayStatus: "healthy",
+      rawPayload: {
+        _version: "2.4.1",
+        _platforms: { configured: 3, connected: 3 },
+        components: {
+          gateway: { state: "ok" },
+          platforms: { state: "ok" },
+          memory: { state: "ok" },
+          scheduler: { state: "ok" },
+        },
+      },
     },
     {
       connectionId: "hindsight-memory",
