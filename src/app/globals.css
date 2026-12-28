@@ -89,6 +89,30 @@ body {
   stroke-dasharray: none;
 }
 
+/* --- React Flow topology editor --- */
+.synapse-flow-handle {
+  width: 8px !important;
+  height: 8px !important;
+  background: #22D3EE !important;
+  border: 2px solid #090B10 !important;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+/* Reveal handles only in edit mode (parent carries .topology-editing) */
+.topology-editing .synapse-flow-handle {
+  opacity: 1;
+}
+
+.react-flow__edge.selected path {
+  stroke: #FB7185;
+}
+
+.react-flow__controls,
+.react-flow__minimap {
+  display: none;
+}
+
 /* --- Scrollbar styling --- */
 .custom-scroll::-webkit-scrollbar {
   width: 6px;

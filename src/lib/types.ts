@@ -34,6 +34,8 @@ export interface ConnectionConfig {
   webUiUrl: string | null;
   /** IDs of other connections this node connects to (for topology map) */
   connectsTo: string[];
+  /** Saved topology editor coordinates (optional, set via /api/topology) */
+  position?: { x: number; y: number };
   meta: {
     description?: string;
     [key: string]: unknown;
