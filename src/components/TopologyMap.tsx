@@ -486,7 +486,8 @@ export function TopologyMap({ onNodeClick }: TopologyMapProps) {
   const onlineCount = status.nodes.filter((n) => n.status === "online").length;
   const totalCount = status.nodes.length;
 
-  // Collapsed: thin header bar
+  // Collapsed: thin header bar (the editor canvas stays unmounted so it
+  // consumes zero CPU while collapsed)
   if (collapsed) {
     return (
       <div className="surface-panel px-4 py-2.5 flex items-center justify-between">

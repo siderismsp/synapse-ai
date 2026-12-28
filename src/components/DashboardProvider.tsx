@@ -476,6 +476,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
 
   const startPolling = useCallback(() => {
     if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+    // Skip ticks entirely while the tab is backgrounded; a visibilitychange
+    // handler re-polls immediately when the tab returns.
     pollTimerRef.current = setInterval(() => {
       if (document.visibilityState !== "hidden") {
         fetchStatus();

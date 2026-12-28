@@ -61,7 +61,8 @@ export function LiveActivityPanel({
   const events =
     filter === "all" ? activity : activity.filter((e) => e.category === filter);
 
-  // Collapsed: thin header bar (matches the Topology panel)
+  // Collapsed: thin header bar (feed unmounted so it consumes zero CPU
+  // while collapsed)
   if (collapsed) {
     return (
       <div className="surface-panel px-4 py-2.5 flex items-center justify-between h-full">

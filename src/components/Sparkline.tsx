@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useId } from "react";
+import { memo, useMemo, useId } from "react";
 
 interface SparklineProps {
   data: number[];
@@ -19,7 +19,7 @@ interface SparklineProps {
  * crisp (non-scaling-stroke). With fewer than 2 samples a faint flat baseline
  * is drawn so the block never collapses.
  */
-export function Sparkline({
+export const Sparkline = memo(function Sparkline({
   data,
   color = "#22D3EE",
   height = 32,
@@ -149,4 +149,4 @@ export function Sparkline({
       <circle cx={width - 4} cy={dotY} r={2.5} fill={color} />
     </svg>
   );
-}
+});

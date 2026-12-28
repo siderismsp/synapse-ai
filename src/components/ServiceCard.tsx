@@ -3,7 +3,7 @@
 import { useDashboard } from "./DashboardProvider";
 import { Sparkline } from "./Sparkline";
 import { MemoryConstellation } from "./MemoryConstellation";
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   useHindsightStats,
   CompositionBar,
@@ -115,7 +115,7 @@ interface ServiceCardProps {
   onMove?: (connectionId: string, dir: -1 | 1) => void;
 }
 
-function ServiceCard({
+const ServiceCard = memo(function ServiceCard({
   connection,
   nodeStatus,
   onInspect,
@@ -206,7 +206,7 @@ function ServiceCard({
                   {connection.name}
                 </span>
               </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           {connection.webUiUrl && (
             <a
               href={connection.webUiUrl}
@@ -320,7 +320,7 @@ function ServiceCard({
       )}
     </div>
   );
-}
+});
 
 /**
  * Full-width metric sparkline with a label row above it.
@@ -1222,14 +1222,34 @@ export function ServiceGrid({ onInspect, onInspectTab, onEdit }: ServiceGridProp
     }
   }
 
-  const move = (connectionId: string, dir: -1 | 1) => {
-    const ids = connections.map((c) => c.id);
-    const idx = ids.indexOf(connectionId);
-    const swapWith = idx + dir;
-    if (idx < 0 || swapWith < 0 || swapWith >= ids.length) return;
-    [ids[idx], ids[swapWith]] = [ids[swapWith], ids[idx]];
-    persistOrder(ids);
-  };
+  // Stable callbacks so memoized ServiceCards skip re-renders when an
+  // unrelated node's telemetry updates
+  const onInspectStable = useCallback(
+    (id: string) => onInspect(id),
+    [onInspect],
+  );
+  const onInspectTabStable = useCallback(
+    (id: string, tab: "overview" | "playground") =>
+      (onInspectTab ?? onInspect)(id, tab),
+    [onInspectTab, onInspect],
+  );
+  const onEditStable = useCallback(
+    (id: string) => (onEdit ?? (() => undefined))(id),
+    [onEdit],
+  );
+
+  const move = useCallback(
+    (connectionId: string, dir: -1 | 1) => {
+      const ids = connections.map((c) => c.id);
+      const idx = ids.indexOf(connectionId);
+      const swapWith = idx + dir;
+      if (idx < 0 || swapWith < 0 || swapWith >= ids.length) return;
+      [ids[idx], ids[swapWith]] = [ids[swapWith], ids[idx]];
+      void persistOrder(ids);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [connections],
+  );
 
   const persistOrder = async (ids: string[]) => {
     if (demoMode) {
@@ -1295,9 +1315,9 @@ export function ServiceGrid({ onInspect, onInspectTab, onEdit }: ServiceGridProp
             key={conn.id}
             connection={conn}
             nodeStatus={statusMap.get(conn.id)}
-            onInspect={onInspect}
-            onInspectTab={onInspectTab ?? onInspect}
-            onEdit={onEdit ?? (() => undefined)}
+            onInspect={onInspectStable}
+            onInspectTab={onInspectTabStable}
+            onEdit={onEditStable}
             reorderMode={reorderMode}
             atStart={i === 0}
             atEnd={i === connections.length - 1}

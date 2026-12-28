@@ -167,6 +167,14 @@ export function MemoryConstellation({
 
   // Ambient rotation state (radians; smoothed velocity for ease in/out)
   const rotationRef = useRef({ angle: 0, velocity: 0 });
+  // Set by the render loop; interaction handlers use it to repaint an
+  // idle (parked) canvas without running a continuous animation loop.
+  const scheduleRef = useRef<() => void>(() => undefined);
+
+  // Repaint on interaction/pause changes so a parked canvas updates
+  useEffect(() => {
+    scheduleRef.current();
+  }, [hovered, selected, paused, layout]);
 
   // --- Render + simulation loop ---
   useEffect(() => {
@@ -175,10 +183,12 @@ export function MemoryConstellation({
     const container = containerRef.current;
     if (!canvas || !container) return;
 
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     let raf = 0;
+    let idleTimeout: ReturnType<typeof setTimeout> | null = null;
     let simSteps = 0; // cool-down: stop simulating after layout settles
     let lastFrame = performance.now();
+    let lastIdleDraw = 0;
 
     const resize = () => {
       const w = container.clientWidth;
@@ -188,7 +198,11 @@ export function MemoryConstellation({
       canvas.style.height = `${canvasHeight}px`;
     };
     resize();
-    const observer = new ResizeObserver(resize);
+    const observer = new ResizeObserver(() => {
+      resize();
+      // Repaint immediately so a resize never leaves a stretched frame
+      scheduleDraw();
+    });
     observer.observe(container);
 
     const reducedMotion = window.matchMedia(
@@ -242,16 +256,32 @@ export function MemoryConstellation({
     };
     if (mode === "compact" && layout) paintBackdrop();
 
+    // Whether the scene is currently in motion (rotating, settling layout,
+    // or easing hover/selection highlights). When false we can idle.
+    const isAnimating = () => {
+      if (pausedRef.current) return false;
+      if (hoveredRef.current !== null || selectedRef.current !== null) return true;
+      if (
+        mode === "compact" &&
+        !reducedMotion &&
+        simSteps < (mode === "compact" ? 120 : 400)
+      ) {
+        return true;
+      }
+      return Math.abs(rotationRef.current.velocity) > 0.0005;
+    };
+
     const draw = () => {
+      raf = 0;
       const l = layoutRef.current;
       if (!l) return;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
       const w = canvas.width / dpr;
       const h = canvas.height / dpr;
+      const now = performance.now();
 
       // --- Delta time (clamped so tab-switches don't cause jumps) ---
-      const now = performance.now();
       const dt = Math.min((now - lastFrame) / 1000, 0.1); // seconds, max 100ms
       lastFrame = now;
 
@@ -262,7 +292,8 @@ export function MemoryConstellation({
       // while a memory is inspected). The Pause/Play button toggles it in
       // both compact and interactive modes.
       const tabHidden = document.hidden;
-      const rotationEnabled = !tabHidden && !pausedRef.current;
+      const rotationEnabled =
+        !tabHidden && !pausedRef.current && hoveredRef.current === null;
       const selectionFrozen =
         mode === "interactive" && selectedRef.current !== null;
       const targetVelocity =
@@ -498,12 +529,56 @@ export function MemoryConstellation({
         }
       }
 
+      // --- Scheduling ---
+      // Compact mode idles at <=10 FPS ambient motion (or fully stops when
+      // paused/hidden/selection-frozen); interactive mode runs at 60 FPS.
+      // When nothing is moving the loop stops entirely and resumes only via
+      // scheduleDraw() on interaction, new data, or visibility changes.
+      if (tabHidden) {
+        // Fully idle while the tab is backgrounded; the visibility effect
+        // re-kicks the loop when the tab returns.
+        return;
+      }
+      if (mode === "interactive") {
+        raf = requestAnimationFrame(draw);
+        return;
+      }
+      if (isAnimating()) {
+        raf = requestAnimationFrame(draw);
+        return;
+      }
+      // Idle: throttle ambient rotation to ~10 FPS, then park completely
+      // once velocity has fully decayed.
+      lastIdleDraw = now;
+      idleTimeout = setTimeout(
+        () => {
+          idleTimeout = null;
+          raf = requestAnimationFrame(draw);
+        },
+        Math.abs(rot.velocity) > 0.0005 ? 100 : 1000,
+      );
+    };
+
+    // Kick a single frame (or ensure the pending frame/timeout exists).
+    const scheduleDraw = () => {
+      if (raf || idleTimeout) return;
+      lastFrame = performance.now();
       raf = requestAnimationFrame(draw);
     };
 
-    raf = requestAnimationFrame(draw);
+    // Expose for interaction handlers (hover/select/pause changes)
+    scheduleRef.current = scheduleDraw;
+    scheduleDraw();
+
+    const onVisibility = () => {
+      if (!document.hidden) scheduleDraw();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
     return () => {
-      cancelAnimationFrame(raf);
+      if (raf) cancelAnimationFrame(raf);
+      if (idleTimeout) clearTimeout(idleTimeout);
+      document.removeEventListener("visibilitychange", onVisibility);
       observer.disconnect();
     };
   }, [layout, mode, canvasHeight]);

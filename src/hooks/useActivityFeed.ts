@@ -106,7 +106,10 @@ export function useActivityFeed(): ActivityFeed {
     };
 
     poll();
-    const timer = setInterval(poll, 60_000);
+    const timer = setInterval(() => {
+      // Skip memory polling while the tab is backgrounded
+      if (document.visibilityState !== "hidden") poll();
+    }, 60_000);
     return () => {
       cancelled = true;
       clearInterval(timer);
