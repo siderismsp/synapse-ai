@@ -450,10 +450,11 @@ function TopologyEditor({
   }, [editMode, setEdges]);
 
   // Sync nodes from connections + live status.
-  // Priority: server-saved position > localStorage drag > previous state > auto.
-  // Poll ticks only refresh `data` — positions are never overwritten, and a
-  // node that is actively being dragged is left completely untouched so React
-  // Flow's internal drag updates keep rendering it under the cursor.
+  // Existing nodes keep their position unconditionally — saved positions are
+  // read from localStorage exactly ONCE on mount (positionsRef), so telemetry
+  // polls and edit-mode toggles can never snap a node back to a stale layout.
+  // Only brand-new node IDs get initial coordinates.
+  const positionsRef = useRef<NodePositionMap>(loadStoredPositions());
   const draggingRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     const statusMap = new Map(
@@ -461,36 +462,30 @@ function TopologyEditor({
     );
     setNodes((prev) => {
       const prevMap = new Map(prev.map((n) => [n.id, n]));
-      const stored = loadStoredPositions();
       const dragging = draggingRef.current;
+      const stored = positionsRef.current;
       return connections.map((conn, i) => {
         const prevNode = prevMap.get(conn.id);
         // Never fight the drag: keep the live node object mid-drag
         if (prevNode && dragging.has(conn.id)) return prevNode;
-        const position =
-          conn.position ??
-          stored[conn.id] ??
-          prevNode?.position ??
-          autoPosition(i);
         const data: SynapseNodeData = {
           label: conn.name,
           category: conn.category,
           status: statusMap.get(conn.id) ?? "offline",
         };
-        // Data unchanged (common case) → keep the exact node object so React
-        // Flow doesn't re-render or re-measure it on every poll tick.
-        if (
-          prevNode &&
-          JSON.stringify(prevNode.data) === JSON.stringify(data) &&
-          prevNode.draggable === editMode &&
-          JSON.stringify(prevNode.position) === JSON.stringify(position)
-        ) {
-          return prevNode;
+        if (prevNode) {
+          // Existing node: preserve position unconditionally, merge data only.
+          const unchanged =
+            JSON.stringify(prevNode.data) === JSON.stringify(data) &&
+            prevNode.draggable === editMode;
+          if (unchanged) return prevNode;
+          return { ...prevNode, data, draggable: editMode };
         }
+        // Brand-new node: saved position (mount snapshot) > default layout
         return {
           id: conn.id,
           type: "synapse",
-          position,
+          position: stored[conn.id] ?? autoPosition(i),
           data,
           draggable: editMode,
           selectable: true,
@@ -504,18 +499,18 @@ function TopologyEditor({
     draggingRef.current.add(node.id);
   }, []);
 
-  // Persist dragged positions on drag stop (state + localStorage).
-  // Also clears the in-flight drag flag so later syncs can touch the node.
+  // Persist dragged positions on drag stop (state + in-memory ref +
+  // localStorage). Draft positions live here until Save / Reset Layout.
   const onNodeDragStop = useCallback(
     (_: unknown, node: Node) => {
       draggingRef.current.delete(node.id);
+      const rounded = { x: Math.round(node.position.x), y: Math.round(node.position.y) };
       setNodes((prev) =>
         prev.map((n) => (n.id === node.id ? { ...n, position: node.position } : n)),
       );
+      positionsRef.current[node.id] = rounded;
       try {
-        const stored = loadStoredPositions();
-        stored[node.id] = { x: Math.round(node.position.x), y: Math.round(node.position.y) };
-        localStorage.setItem(POSITION_KEY, JSON.stringify(stored));
+        localStorage.setItem(POSITION_KEY, JSON.stringify(positionsRef.current));
       } catch {
         // non-critical
       }
@@ -580,6 +575,7 @@ function TopologyEditor({
     } catch {
       // non-critical
     }
+    positionsRef.current = {};
     setNodes((prev) =>
       prev.map((n, i) => ({ ...n, position: autoPosition(i) })),
     );
@@ -629,6 +625,8 @@ function TopologyEditor({
         body: JSON.stringify({ positions, connectsTo }),
       });
       if (!res.ok) throw new Error(`Save failed (${res.status})`);
+      // Update the in-memory saved-position snapshot from current nodes
+      positionsRef.current = positions;
       // Persist dragged positions locally too (server copy wins after reload)
       try {
         localStorage.setItem(POSITION_KEY, JSON.stringify(positions));
