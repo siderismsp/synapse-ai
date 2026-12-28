@@ -199,7 +199,7 @@ function TopologyEditor({
   onNodeClick: (connectionId: string) => void;
   onEditChange: (entering: boolean) => void;
 }) {
-  const { status, refresh } = useDashboard();
+  const { status, refresh, logActivity } = useDashboard();
   const [nodes, setNodes] = useState<Node[]>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<SynapseEdge>([]);
   const [saving, setSaving] = useState(false);
@@ -372,6 +372,12 @@ function TopologyEditor({
       if (!res.ok) throw new Error(`Save failed (${res.status})`);
       // Refresh the stack so the new positions/edges persist across reloads
       await refresh();
+      logActivity({
+        category: "system",
+        connectionId: null,
+        nodeLabel: "Topology",
+        message: "Topology layout saved",
+      });
       setSaved(true);
       setTimeout(() => setSaved(false), 1500);
     } catch {
@@ -540,7 +546,7 @@ export function TopologyMap({ onNodeClick }: TopologyMapProps) {
         </div>
       </div>
 
-      <div className={`h-[200px] rounded-lg overflow-hidden ${editMode ? "topology-editing" : ""}`}>
+      <div className={`h-[200px] lg:h-[280px] rounded-lg overflow-hidden ${editMode ? "topology-editing" : ""}`}>
         <TopologyEditor
           connections={connections}
           editMode={editMode}

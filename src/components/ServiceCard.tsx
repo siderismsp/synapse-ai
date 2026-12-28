@@ -166,7 +166,7 @@ function ServiceCard({
       <div className="flex items-center gap-2 mt-auto pt-2 border-t border-white/[0.04]">
         <button
           onClick={() => onInspect(connection.id)}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-white/[0.04] hover:bg-white/[0.08] text-gray-300 transition-colors"
+          className="flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded-md text-xs font-medium bg-white/[0.04] hover:bg-white/[0.08] text-gray-300 transition-colors"
         >
           <Search size={12} />
           Inspect
@@ -176,7 +176,7 @@ function ServiceCard({
           connection.type === "ollama") && (
           <button
             onClick={() => onInspectTab(connection.id, "playground")}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-cyan/10 text-cyan/90 hover:bg-cyan/20 transition-colors"
+            className="flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded-md text-xs font-medium bg-cyan/10 text-cyan/90 hover:bg-cyan/20 transition-colors"
           >
             <Play size={11} />
             Playground
@@ -187,7 +187,7 @@ function ServiceCard({
             href={connection.webUiUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-white/[0.04] hover:bg-white/[0.08] text-gray-300 transition-colors"
+            className="flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded-md text-xs font-medium bg-white/[0.04] hover:bg-white/[0.08] text-gray-300 transition-colors"
           >
             Open UI
             <ExternalLink size={11} />

@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { DashboardProvider, useDashboard } from "./DashboardProvider";
 import { OverviewStrip } from "./OverviewStrip";
 import { TopologyMap } from "./TopologyMap";
-import { LiveTelemetry } from "./LiveTelemetry";
+import { LiveActivityPanel } from "./LiveActivityPanel";
 import { ServiceGrid } from "./ServiceCard";
 import { DetailsDrawer } from "./DetailsDrawer";
 import { ConnectionModal } from "./ConnectionModal";
@@ -159,13 +159,13 @@ function DashboardContent() {
         {/* Active Models Overview Strip */}
         <OverviewStrip />
 
-        {/* Hero Row: Topology Map (65%) + Live Telemetry (35%) on desktop, stacked on mobile */}
-        <div className="flex flex-col lg:flex-row gap-4">
-          <div className="lg:w-[65%]">
+        {/* Hero Row: Topology Map (2/3) + Live Activity (1/3) on desktop, stacked on mobile */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="lg:col-span-2">
             <TopologyMap onNodeClick={setDrawerId} />
           </div>
-          <div className="lg:w-[35%]">
-            <LiveTelemetry />
+          <div className="lg:col-span-1">
+            <LiveActivityPanel onNodeClick={setDrawerId} />
           </div>
         </div>
 

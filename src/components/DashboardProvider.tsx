@@ -21,10 +21,26 @@ export interface LatencyHistory {
   [connectionId: string]: number[];
 }
 
+export type ActivityCategory = "health" | "memory" | "system";
+
+export interface ActivityEvent {
+  id: string;
+  timestamp: number;
+  category: ActivityCategory;
+  connectionId: string | null;
+  nodeLabel: string | null;
+  message: string;
+}
+
+const MAX_ACTIVITY_EVENTS = 50;
+
 interface DashboardContextValue {
   status: StatusResponse | null;
   connections: MaskedConnection[];
   latencyHistory: LatencyHistory;
+  activity: ActivityEvent[];
+  logActivity: (event: Omit<ActivityEvent, "id" | "timestamp">) => void;
+  clearActivity: () => void;
   demoMode: boolean;
   loading: boolean;
   lastUpdated: string | null;
@@ -72,6 +88,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<StatusResponse | null>(null);
   const [connections, setConnections] = useState<MaskedConnection[]>([]);
   const [latencyHistory, setLatencyHistory] = useState<LatencyHistory>({});
+  const [activity, setActivity] = useState<ActivityEvent[]>([]);
+  const activityIdRef = useRef(0);
   const [demoMode, setDemoMode] = useState(false);
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
@@ -109,6 +127,112 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const logActivity = useCallback(
+    (event: Omit<ActivityEvent, "id" | "timestamp">) => {
+      setActivity((prev) => {
+        const next: ActivityEvent = {
+          ...event,
+          id: `act-${++activityIdRef.current}`,
+          timestamp: Date.now(),
+        };
+        const merged = [next, ...prev];
+        return merged.length > MAX_ACTIVITY_EVENTS
+          ? merged.slice(0, MAX_ACTIVITY_EVENTS)
+          : merged;
+      });
+    },
+    [],
+  );
+
+  const clearActivity = useCallback(() => setActivity([]), []);
+
+  // Previous poll snapshot for diff-based activity events
+  const prevSnapshotRef = useRef<Map<
+    string,
+    { status: string; models: Set<string>; latency: number[] }
+  > | null>(null);
+
+  const diffStatusForActivity = useCallback(
+    (nodes: ProviderStatusResult[]) => {
+      const prev = prevSnapshotRef.current;
+      const snapshot = new Map<
+        string,
+        { status: string; models: Set<string>; latency: number[] }
+      >();
+
+      for (const node of nodes) {
+        snapshot.set(node.connectionId, {
+          status: node.status,
+          models: new Set((node.loadedModels ?? []).map((m) => m.id)),
+          latency: [],
+        });
+      }
+
+      if (prev) {
+        for (const node of nodes) {
+          const before = prev.get(node.connectionId);
+          if (!before) {
+            logActivity({
+              category: "health",
+              connectionId: node.connectionId,
+              nodeLabel: null,
+              message: `Node appeared (${node.status})`,
+            });
+            continue;
+          }
+          if (before.status !== node.status) {
+            logActivity({
+              category: "health",
+              connectionId: node.connectionId,
+              nodeLabel: null,
+              message:
+                node.status === "online"
+                  ? "Back online"
+                  : node.status === "degraded"
+                    ? "Degraded"
+                    : "Went offline",
+            });
+          }
+          // Model load/unload diffs
+          const nowModels = snapshot.get(node.connectionId)!.models;
+          for (const id of nowModels) {
+            if (!before.models.has(id)) {
+              logActivity({
+                category: "system",
+                connectionId: node.connectionId,
+                nodeLabel: null,
+                message: `Model loaded: ${id}`,
+              });
+            }
+          }
+          for (const id of before.models) {
+            if (!nowModels.has(id)) {
+              logActivity({
+                category: "system",
+                connectionId: node.connectionId,
+                nodeLabel: null,
+                message: `Model unloaded: ${id}`,
+              });
+            }
+          }
+        }
+        for (const id of prev.keys()) {
+          if (!snapshot.has(id)) {
+            logActivity({
+              category: "health",
+              connectionId: id,
+              nodeLabel: null,
+              message: "Node removed from stack",
+            });
+          }
+        }
+      }
+
+      prevSnapshotRef.current = snapshot;
+    },
+    [logActivity],
+  );
+
   const fetchStatus = useCallback(async () => {
     if (demoModeRef.current) {
       const demo = generateDemoStatus();
@@ -123,12 +247,34 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         const data: StatusResponse = await res.json();
         setStatus(data);
         pushLatency(data.nodes);
+        diffStatusForActivity(data.nodes);
         setLastUpdated(new Date().toISOString());
       }
     } catch {
       // non-critical
     }
-  }, [pushLatency]);
+  }, [pushLatency, diffStatusForActivity]);
+
+  // Latency spike detection: >2x rolling average or >150ms, throttled per node
+  const spikeThrottleRef = useRef<Map<string, number>>(new Map());
+  useEffect(() => {
+    for (const [id, samples] of Object.entries(latencyHistory)) {
+      if (samples.length < 5) continue;
+      const latest = samples[samples.length - 1];
+      const prior = samples.slice(0, -1);
+      const rolling = prior.reduce((a, b) => a + b, 0) / prior.length;
+      if (!(latest > rolling * 2 || latest > 150)) continue;
+      const lastFired = spikeThrottleRef.current.get(id) ?? 0;
+      if (Date.now() - lastFired < 120_000) continue; // max 1 spike event / 2 min
+      spikeThrottleRef.current.set(id, Date.now());
+      logActivity({
+        category: "health",
+        connectionId: id,
+        nodeLabel: null,
+        message: `Latency spike: ${latest}ms (avg ${Math.round(rolling)}ms)`,
+      });
+    }
+  }, [latencyHistory, logActivity]);
 
   const startPolling = useCallback(() => {
     if (pollTimerRef.current) clearInterval(pollTimerRef.current);
@@ -269,6 +415,9 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         status,
         connections,
         latencyHistory,
+        activity,
+        logActivity,
+        clearActivity,
         demoMode,
         loading,
         lastUpdated,

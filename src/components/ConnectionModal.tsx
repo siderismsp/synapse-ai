@@ -62,7 +62,7 @@ const PROVIDER_PRESETS: {
 ];
 
 export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps) {
-  const { connections, addConnection, updateConnection } = useDashboard();
+  const { connections, addConnection, updateConnection, logActivity } = useDashboard();
   const existing = editId ? connections.find((c) => c.id === editId) : null;
 
   const [name, setName] = useState("");
@@ -119,8 +119,20 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
 
       if (existing) {
         await updateConnection(existing.id, data);
+        logActivity({
+          category: "system",
+          connectionId: existing.id,
+          nodeLabel: name || existing.name,
+          message: "Connection updated",
+        });
       } else {
         await addConnection(data);
+        logActivity({
+          category: "system",
+          connectionId: null,
+          nodeLabel: name,
+          message: "Connection added to stack",
+        });
       }
       onClose();
     } catch (err) {

@@ -22,7 +22,7 @@ const DEMO_RESPONSE =
   "This is a simulated streaming response from Synapse Demo Mode. Real inference would be forwarded server-side to your provider, keeping API keys out of the browser. Tokens stream in with realistic TTFT and throughput telemetry so you can preview the full Playground experience without any live servers.";
 
 export function Playground({ connection, nodeStatus }: PlaygroundProps) {
-  const { demoMode } = useDashboard();
+  const { demoMode, logActivity } = useDashboard();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
@@ -62,6 +62,12 @@ export function Playground({ connection, nodeStatus }: PlaygroundProps) {
     setMessages(history);
     setInput("");
     setStreaming(true);
+    logActivity({
+      category: "system",
+      connectionId: connection.id,
+      nodeLabel: connection.name,
+      message: `Playground prompt: ${prompt.length > 50 ? `${prompt.slice(0, 50)}…` : prompt}`,
+    });
 
     // Add empty assistant placeholder for streaming
     const assistantIdx = history.length;
