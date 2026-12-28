@@ -309,8 +309,12 @@ function TelemetryBlock({
     );
   }
 
-  // Local LLM cards
-  if (connection.type === "openai-compat" || connection.type === "ollama") {
+  // Local LLM cards (local-engine template)
+  if (
+    (connection.category === "local-engine" || connection.type === "gpu-node") &&
+    connection.type !== "openrouter" &&
+    nodeStatus.loadedModels
+  ) {
     const models = nodeStatus.loadedModels ?? [];
     return (
       <div className="flex flex-col gap-1.5">
@@ -323,7 +327,7 @@ function TelemetryBlock({
               <Circle
                 size={6}
                 className={
-                  status === "online" ? "bg-emerald" : "bg-gray-600"
+                  nodeStatus.status === "online" ? "bg-emerald" : "bg-gray-600"
                 }
                 fill="currentColor"
               />
@@ -529,12 +533,12 @@ function TelemetryBlock({
     // Fall through to generic metrics if nothing structured was extracted
   }
 
-  const metrics: [string, string][] = [];
+  const metrics: [string, React.ReactNode][] = [];
   if (nodeStatus.activeSessions != null) {
     metrics.push(["Sessions", String(nodeStatus.activeSessions)]);
   }
   if (nodeStatus.gatewayStatus) {
-    metrics.push(["Status", nodeStatus.gatewayStatus]);
+    metrics.push(["Gateway", nodeStatus.gatewayStatus]);
   }
   if (nodeStatus.banks) {
     metrics.push(["Banks", nodeStatus.banks.join(", ")]);
@@ -543,18 +547,53 @@ function TelemetryBlock({
     metrics.push(["Health", nodeStatus.memoryHealth]);
   }
 
-  if (metrics.length === 0) {
-    return <div className="text-xs text-gray-600 telemetry">—</div>;
+  // Clean fallback for nodes without provider-specific telemetry:
+  // host/endpoint, health status, and connectsTo pills (web-ui, tool,
+  // custom HTTP services, non-Hindsight memory nodes, etc.)
+  let host = connection.baseUrl;
+  try {
+    host = host.replace(/^https?:\/\//, "");
+  } catch {
+    // keep raw baseUrl if it can't be parsed
   }
+  metrics.push(["Endpoint", host]);
+  metrics.push([
+    "Health",
+    <span
+      key="health"
+      className={
+        nodeStatus.status === "online"
+          ? "text-emerald"
+          : nodeStatus.status === "degraded"
+            ? "text-amber"
+            : "text-rose"
+      }
+    >
+      {nodeStatus.status}
+      {nodeStatus.httpStatus != null ? ` · HTTP ${nodeStatus.httpStatus}` : ""}
+    </span>,
+  ]);
 
   return (
     <div className="flex flex-col gap-0.5">
       {metrics.map(([label, value]) => (
         <div key={label} className="flex items-center justify-between text-[11px]">
           <span className="text-gray-500">{label}</span>
-          <span className="telemetry text-gray-300">{value}</span>
+          <span className="telemetry text-gray-300 truncate ml-2">{value}</span>
         </div>
       ))}
+      {connection.connectsTo.length > 0 && (
+        <div className="flex flex-wrap gap-1 mt-1.5">
+          {connection.connectsTo.map((targetId) => (
+            <span
+              key={targetId}
+              className="px-1.5 py-0.5 rounded-full text-[9px] bg-white/[0.05] border border-white/[0.08] text-gray-500"
+            >
+              → {targetId}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
