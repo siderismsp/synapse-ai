@@ -25,6 +25,10 @@ import {
   Check,
   Play,
   Server,
+  ChevronLeft,
+  ChevronRight,
+  CheckCheck,
+  GripVertical,
 } from "lucide-react";
 
 const CATEGORY_ICONS: Record<string, React.ReactNode> = {
@@ -81,6 +85,9 @@ interface ServiceCardProps {
   onInspect: (connectionId: string) => void;
   onInspectTab: (connectionId: string, tab: "overview" | "playground") => void;
   onEdit: (connectionId: string) => void;
+  /** When set, the card shows reorder arrows (grid edit mode) */
+  moveDir?: -1 | 0 | 1;
+  onMove?: (connectionId: string, dir: -1 | 1) => void;
 }
 
 function ServiceCard({
@@ -89,6 +96,8 @@ function ServiceCard({
   onInspect,
   onInspectTab,
   onEdit,
+  moveDir = 0,
+  onMove,
 }: ServiceCardProps) {
   const { latencyHistory, gpuHistory, unloadModel, demoMode } = useDashboard();
   const latency = latencyHistory[connection.id] ?? [];
@@ -100,7 +109,33 @@ function ServiceCard({
   const dotClass = STATUS_DOT[status] ?? STATUS_DOT.offline;
 
   return (
-    <div className="surface-panel p-4 flex flex-col gap-3 group hover:border-white/[0.12] transition-colors">
+    <div className="relative surface-panel p-4 flex flex-col gap-3 group hover:border-white/[0.12] transition-colors">
+      {moveDir !== 0 ? (
+        /* Reorder overlay: dim the card body and show left/right arrows */
+        <div
+          className="absolute inset-0 z-10 rounded-[inherit] bg-[#090B10]/70 backdrop-blur-[2px] flex items-center justify-center gap-6 cursor-default"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            onClick={() => onMove?.(connection.id, -1)}
+            disabled={moveDir === -1}
+            className="p-2 rounded-full border border-white/[0.1] bg-white/[0.05] text-gray-300 hover:text-cyan hover:border-cyan/40 disabled:opacity-25 disabled:pointer-events-none transition-colors"
+            title="Move left"
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <span className="text-xs text-gray-400 truncate max-w-[110px]">{connection.name}</span>
+          <button
+            onClick={() => onMove?.(connection.id, 1)}
+            disabled={moveDir === 1}
+            className="p-2 rounded-full border border-white/[0.1] bg-white/[0.05] text-gray-300 hover:text-cyan hover:border-cyan/40 disabled:opacity-25 disabled:pointer-events-none transition-colors"
+            title="Move right"
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      ) : (
+        <>
       {/* Header row */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2.5">
@@ -203,6 +238,8 @@ function ServiceCard({
           </a>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }
@@ -859,7 +896,10 @@ interface ServiceGridProps {
 }
 
 export function ServiceGrid({ onInspect, onInspectTab, onEdit }: ServiceGridProps) {
-  const { connections, status } = useDashboard();
+  const { connections, status, refresh, logActivity, demoMode } = useDashboard();
+  const [reorderMode, setReorderMode] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
 
   const statusMap = new Map<string, ProviderStatusResult>();
   if (status) {
@@ -868,18 +908,87 @@ export function ServiceGrid({ onInspect, onInspectTab, onEdit }: ServiceGridProp
     }
   }
 
+  const move = (connectionId: string, dir: -1 | 1) => {
+    const ids = connections.map((c) => c.id);
+    const idx = ids.indexOf(connectionId);
+    const swapWith = idx + dir;
+    if (idx < 0 || swapWith < 0 || swapWith >= ids.length) return;
+    [ids[idx], ids[swapWith]] = [ids[swapWith], ids[idx]];
+    persistOrder(ids);
+  };
+
+  const persistOrder = async (ids: string[]) => {
+    if (demoMode) {
+      // Demo mode has no persistent config — just log the intent
+      logActivity({
+        category: "system",
+        connectionId: null,
+        nodeLabel: "Dashboard",
+        message: "Card order changed (demo mode, not saved)",
+      });
+      return;
+    }
+    try {
+      setSaving(true);
+      const res = await fetch("/api/cards/order", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ order: ids }),
+      });
+      if (!res.ok) throw new Error(`Save failed (${res.status})`);
+      await refresh();
+      logActivity({
+        category: "system",
+        connectionId: null,
+        nodeLabel: "Dashboard",
+        message: "Dashboard card order saved",
+      });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 1500);
+    } catch {
+      // Keep the current order; user can retry
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-      {connections.map((conn) => (
-        <ServiceCard
-          key={conn.id}
-          connection={conn}
-          nodeStatus={statusMap.get(conn.id)}
-          onInspect={onInspect}
-          onInspectTab={onInspectTab ?? onInspect}
-          onEdit={onEdit ?? (() => undefined)}
-        />
-      ))}
+    <div className="flex flex-col gap-2">
+      {/* Grid toolbar: reorder toggle + save feedback */}
+      <div className="flex items-center justify-end gap-2">
+        {saved && !reorderMode && (
+          <span className="flex items-center gap-1 text-[10px] text-emerald">
+            <CheckCheck size={11} /> Order saved
+          </span>
+        )}
+        <button
+          onClick={() => setReorderMode((prev) => !prev)}
+          disabled={connections.length < 2}
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors disabled:opacity-40 ${
+            reorderMode
+              ? "bg-cyan/10 text-cyan border border-cyan/30"
+              : "bg-white/[0.04] text-gray-500 hover:text-gray-300 hover:bg-white/[0.06]"
+          }`}
+          title="Rearrange dashboard cards"
+        >
+          <GripVertical size={12} />
+          {reorderMode ? "Done Rearranging" : "Rearrange"}
+        </button>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+        {connections.map((conn, i) => (
+          <ServiceCard
+            key={conn.id}
+            connection={conn}
+            nodeStatus={statusMap.get(conn.id)}
+            onInspect={onInspect}
+            onInspectTab={onInspectTab ?? onInspect}
+            onEdit={onEdit ?? (() => undefined)}
+            moveDir={reorderMode ? (i === 0 ? -1 : i === connections.length - 1 ? 1 : 0) : 0}
+            onMove={move}
+          />
+        ))}
+      </div>
     </div>
   );
 }
