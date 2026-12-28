@@ -3,6 +3,7 @@
 import { useDashboard } from "./DashboardProvider";
 import { Sparkline } from "./Sparkline";
 import { MemoryConstellation } from "./MemoryConstellation";
+import { useEffect, useState } from "react";
 import {
   useHindsightStats,
   CompositionBar,
@@ -19,6 +20,10 @@ import {
   Search,
   Circle,
   Monitor,
+  Pencil,
+  Copy,
+  Check,
+  Play,
 } from "lucide-react";
 
 const CATEGORY_ICONS: Record<string, React.ReactNode> = {
@@ -70,9 +75,17 @@ interface ServiceCardProps {
   connection: MaskedConnection;
   nodeStatus?: ProviderStatusResult;
   onInspect: (connectionId: string) => void;
+  onInspectTab: (connectionId: string, tab: "overview" | "playground") => void;
+  onEdit: (connectionId: string) => void;
 }
 
-function ServiceCard({ connection, nodeStatus, onInspect }: ServiceCardProps) {
+function ServiceCard({
+  connection,
+  nodeStatus,
+  onInspect,
+  onInspectTab,
+  onEdit,
+}: ServiceCardProps) {
   const { latencyHistory, unloadModel, demoMode } = useDashboard();
   const latency = latencyHistory[connection.id] ?? [];
   const status = nodeStatus?.status ?? "offline";
@@ -104,6 +117,13 @@ function ServiceCard({ connection, nodeStatus, onInspect }: ServiceCardProps) {
               <ExternalLink size={12} />
             </a>
           )}
+          <button
+            onClick={() => onEdit(connection.id)}
+            className="p-1 rounded hover:bg-white/[0.06] text-gray-600 hover:text-gray-400 transition-colors"
+            title="Edit connection"
+          >
+            <Pencil size={11} />
+          </button>
           <Circle
             size={7}
             className={`${dotClass} ${status === "online" ? "led-pulse" : ""}`}
@@ -150,6 +170,17 @@ function ServiceCard({ connection, nodeStatus, onInspect }: ServiceCardProps) {
           <Search size={12} />
           Inspect
         </button>
+        {(connection.category === "local-engine" ||
+          connection.type === "openai-compat" ||
+          connection.type === "ollama") && (
+          <button
+            onClick={() => onInspectTab(connection.id, "playground")}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-cyan/10 text-cyan/90 hover:bg-cyan/20 transition-colors"
+          >
+            <Play size={11} />
+            Playground
+          </button>
+        )}
         {connection.webUiUrl && (
           <a
             href={connection.webUiUrl}
@@ -169,6 +200,23 @@ function ServiceCard({ connection, nodeStatus, onInspect }: ServiceCardProps) {
 /** Compact Hindsight panel: KPIs + composition bar above the mini constellation */
 function HindsightCompactPanel({ connectionId }: { connectionId: string }) {
   const { stats } = useHindsightStats(connectionId);
+  const [banks, setBanks] = useState<string[]>([]);
+  const [bank, setBank] = useState<string | null>(null);
+
+  // Fetch available banks (read-only) for the compact switcher
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/hindsight/${connectionId}/banks`)
+      .then(async (res) => {
+        const data = (await res.json()) as { banks?: string[] };
+        if (!cancelled && res.ok && data.banks) setBanks(data.banks);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [connectionId]);
+
   return (
     <div className="flex flex-col gap-2">
       {stats ? (
@@ -179,8 +227,57 @@ function HindsightCompactPanel({ connectionId }: { connectionId: string }) {
       ) : (
         <div className="h-2 rounded-full bg-white/[0.04] animate-pulse" />
       )}
-      <MemoryConstellation connectionId={connectionId} mode="compact" height={100} />
+      {banks.length > 1 && (
+        <select
+          value={bank ?? ""}
+          onChange={(e) => setBank(e.target.value || null)}
+          className="self-start text-[10px] bg-transparent border border-white/[0.08] rounded px-1.5 py-0.5 text-gray-400 hover:text-gray-200 transition-colors cursor-pointer max-w-[140px]"
+          title="Switch memory bank"
+        >
+          <option value="">default bank</option>
+          {banks.map((b) => (
+            <option key={b} value={b}>
+              {b}
+            </option>
+          ))}
+        </select>
+      )}
+      <MemoryConstellation
+        connectionId={connectionId}
+        bankId={bank ?? undefined}
+        mode="compact"
+        height={100}
+      />
     </div>
+  );
+}
+
+/** Compact context length badge: 262144 → "262k" */
+function formatCtx(ctx: number): string {
+  if (ctx >= 1000000) return `${Math.round(ctx / 100000) / 10}m`.replace(".0m", "m");
+  if (ctx >= 1000) return `${Math.round(ctx / 1000)}k`;
+  return String(ctx);
+}
+
+/** One-click copy button with brief "copied" checkmark feedback */
+function CopyButton({ text, title }: { text: string; title: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      onClick={() => {
+        navigator.clipboard
+          ?.writeText(text)
+          .then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1200);
+          })
+          .catch(() => undefined);
+      }}
+      className="p-0.5 rounded text-gray-600 hover:text-gray-300 hover:bg-white/[0.06] transition-colors shrink-0"
+      title={title}
+    >
+      {copied ? <Check size={10} className="text-emerald" /> : <Copy size={10} />}
+    </button>
   );
 }
 
@@ -222,13 +319,21 @@ function TelemetryBlock({
         )}
         {models.map((m) => (
           <div key={m.id} className="flex items-center justify-between gap-2">
-            <div className="flex flex-col gap-0.5 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Circle
+                size={6}
+                className={
+                  status === "online" ? "bg-emerald" : "bg-gray-600"
+                }
+                fill="currentColor"
+              />
               <span className="text-xs text-gray-300 truncate telemetry">{m.id}</span>
               {m.contextLength != null && (
-                <span className="text-[10px] text-gray-600 telemetry">
-                  ctx: {m.contextLength.toLocaleString()}
+                <span className="text-[9px] px-1 py-0.5 rounded bg-white/[0.05] border border-white/[0.06] text-gray-500 telemetry shrink-0">
+                  {formatCtx(m.contextLength)}
                 </span>
               )}
+              <CopyButton text={m.id} title="Copy model ID" />
             </div>
             {m.sizeVram != null && (
               <div className="flex items-center gap-1.5 shrink-0">
@@ -359,6 +464,71 @@ function TelemetryBlock({
   }
 
   // Agent / Memory / Generic cards
+  // Structured summary for agents: version, gateway, platforms, links, last check
+  if (connection.type === "hermes" || connection.category === "agent") {
+    const raw =
+      nodeStatus.rawPayload && typeof nodeStatus.rawPayload === "object"
+        ? (nodeStatus.rawPayload as Record<string, unknown>)
+        : {};
+    const version = typeof raw._version === "string" ? raw._version : null;
+    const platforms =
+      raw._platforms != null && typeof raw._platforms === "object"
+        ? (raw._platforms as { configured?: number; connected?: number })
+        : null;
+    const connectsTo = connection.connectsTo ?? [];
+
+    const cells: [string, React.ReactNode][] = [];
+    if (version) cells.push(["Version", version]);
+    if (nodeStatus.gatewayStatus)
+      cells.push(["Gateway", nodeStatus.gatewayStatus]);
+    if (platforms) {
+      cells.push([
+        "Platforms",
+        <span key="plat">
+          <span className="text-emerald">
+            {platforms.connected ?? 0}/{platforms.configured ?? 0}
+          </span>{" "}
+          connected
+        </span>,
+      ]);
+    }
+    if (nodeStatus.activeSessions != null)
+      cells.push(["Sessions", String(nodeStatus.activeSessions)]);
+    if (connectsTo.length > 0) {
+      cells.push([
+        "Links",
+        <span key="links" className="truncate" title={connectsTo.join(", ")}>
+          {connectsTo.length} connection{connectsTo.length > 1 ? "s" : ""}
+        </span>,
+      ]);
+    }
+    if (nodeStatus.timestamp) {
+      const t = new Date(nodeStatus.timestamp);
+      cells.push([
+        "Last check",
+        t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      ]);
+    }
+
+    if (cells.length > 0) {
+      return (
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+          {cells.map(([label, value]) => (
+            <div key={label} className="flex flex-col gap-0.5 min-w-0">
+              <span className="text-[9px] uppercase tracking-wider text-gray-600">
+                {label}
+              </span>
+              <span className="text-[11px] text-gray-300 telemetry truncate">
+                {value}
+              </span>
+            </div>
+          ))}
+        </div>
+      );
+    }
+    // Fall through to generic metrics if nothing structured was extracted
+  }
+
   const metrics: [string, string][] = [];
   if (nodeStatus.activeSessions != null) {
     metrics.push(["Sessions", String(nodeStatus.activeSessions)]);
@@ -391,9 +561,14 @@ function TelemetryBlock({
 
 interface ServiceGridProps {
   onInspect: (connectionId: string) => void;
+  onInspectTab?: (
+    connectionId: string,
+    tab: "overview" | "playground",
+  ) => void;
+  onEdit?: (connectionId: string) => void;
 }
 
-export function ServiceGrid({ onInspect }: ServiceGridProps) {
+export function ServiceGrid({ onInspect, onInspectTab, onEdit }: ServiceGridProps) {
   const { connections, status } = useDashboard();
 
   const statusMap = new Map<string, ProviderStatusResult>();
@@ -411,6 +586,8 @@ export function ServiceGrid({ onInspect }: ServiceGridProps) {
           connection={conn}
           nodeStatus={statusMap.get(conn.id)}
           onInspect={onInspect}
+          onInspectTab={onInspectTab ?? onInspect}
+          onEdit={onEdit ?? (() => undefined)}
         />
       ))}
     </div>

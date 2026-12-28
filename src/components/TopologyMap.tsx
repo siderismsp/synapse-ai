@@ -75,8 +75,10 @@ export function TopologyMap({ onNodeClick }: TopologyMapProps) {
     const activeCategories = categories.filter((cat) => nodesByCategory[cat].length > 0);
     const svgWidth = 900;
     const svgHeight = 160;
-    const colCount = Math.max(activeCategories.length, 1);
-    const colWidth = svgWidth / colCount;
+    // Total node count sets the column pitch so nodes never overlap when a
+    // category holds multiple nodes (e.g. 2 agents).
+    const totalNodes = Math.max(activeCategories.reduce((sum, cat) => sum + nodesByCategory[cat].length, 0), 1);
+    const colWidth = svgWidth / totalNodes;
     const layouts: NodeLayout[] = [];
 
     const statusMap = new Map<string, string>();
@@ -100,7 +102,7 @@ export function TopologyMap({ onNodeClick }: TopologyMapProps) {
           status: statusMap.get(conn.id) ?? "offline",
         });
       });
-      colIndex++;
+      colIndex += catNodes.length;
     }
 
     const edgeList: { from: string; to: string; active: boolean }[] = [];

@@ -14,12 +14,21 @@ interface DetailsDrawerProps {
   connectionId: string | null;
   onClose: () => void;
   onEdit?: (connectionId: string) => void;
+  /** Initial tab to open when the drawer mounts (e.g. "playground" from a card button) */
+  initialTab?: "overview" | "playground" | "constellation" | "activity";
 }
 
-export function DetailsDrawer({ connectionId, onClose, onEdit }: DetailsDrawerProps) {
+export function DetailsDrawer({
+  connectionId,
+  onClose,
+  onEdit,
+  initialTab,
+}: DetailsDrawerProps) {
   const { connections, status, latencyHistory, testInference } = useDashboard();
   const [testing, setTesting] = useState(false);
-  const [activeTab, setActiveTab] = useState<"overview" | "playground" | "constellation" | "activity">("overview");
+  const [activeTab, setActiveTab] = useState<
+    "overview" | "playground" | "constellation" | "activity"
+  >(initialTab ?? "overview");
   const [testResult, setTestResult] = useState<{
     success: boolean;
     ttftMs?: number;

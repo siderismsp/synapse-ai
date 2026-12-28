@@ -75,8 +75,32 @@ export const hermesAdapter: ProviderAdapter = {
         data.sessions ??
         undefined;
 
+      // Hermes-style /api/status: gateway_state + components payload
+      const comps = data.components as
+        | Record<string, Record<string, unknown>>
+        | undefined;
+      const version =
+        typeof data.version === "string" ? data.version : undefined;
+      const platformsRaw = comps?.platforms;
+      const platforms =
+        platformsRaw && typeof platformsRaw.configured === "number"
+          ? {
+              configured: platformsRaw.configured,
+              connected:
+                typeof platformsRaw.connected === "number"
+                  ? platformsRaw.connected
+                  : 0,
+            }
+          : undefined;
+
       const gatewayStatus =
-        data.status ?? data.gateway_status ?? data.state ?? undefined;
+        data.status ??
+        data.gateway_status ??
+        data.state ??
+        (typeof data.gateway_state === "string" ? data.gateway_state : undefined) ??
+        (typeof comps?.gateway?.state === "string"
+          ? (comps.gateway.state as string)
+          : undefined);
 
       return {
         connectionId: config.id,
@@ -86,7 +110,7 @@ export const hermesAdapter: ProviderAdapter = {
         activeSessions:
           typeof activeSessions === "number" ? activeSessions : undefined,
         gatewayStatus: typeof gatewayStatus === "string" ? gatewayStatus : undefined,
-        rawPayload: data,
+        rawPayload: { ...data, _version: version, _platforms: platforms },
       };
     } catch (err) {
       const latencyMs = Date.now() - startTime;

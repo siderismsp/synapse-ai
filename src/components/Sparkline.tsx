@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useId } from "react";
 
 interface SparklineProps {
   data: number[];
@@ -62,7 +62,7 @@ export function Sparkline({
     );
   }
 
-  const gradientId = `spark-grad-${color.replace("#", "")}`;
+  const gradientId = useId();
 
   return (
     <svg width={width} height={height} className="block">
@@ -72,6 +72,15 @@ export function Sparkline({
           <stop offset="100%" stopColor={color} stopOpacity={0.02} />
         </linearGradient>
       </defs>
+      {/* Subtle baseline so the series reads even with few samples */}
+      <line
+        x1={0}
+        y1={height - 2}
+        x2={width}
+        y2={height - 2}
+        stroke="rgba(255,255,255,0.08)"
+        strokeWidth={1}
+      />
       <path d={path.fill} fill={`url(#${gradientId})`} />
       <path
         d={path.line}

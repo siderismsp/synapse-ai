@@ -28,6 +28,8 @@ interface LayoutEdge {
 
 interface MemoryConstellationProps {
   connectionId: string;
+  /** Optional Hindsight bank to visualize; defaults to the server-side bank */
+  bankId?: string;
   /** compact = dashboard card (auto-fit, no controls); interactive = drawer */
   mode: "compact" | "interactive";
   /** Height in px for the canvas (compact default 140, interactive ~360) */
@@ -56,6 +58,7 @@ const COMPACT_MAX_EDGES = 1500;
 
 export function MemoryConstellation({
   connectionId,
+  bankId,
   mode,
   height,
 }: MemoryConstellationProps) {
@@ -76,7 +79,8 @@ export function MemoryConstellation({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    fetch(`/api/hindsight/${connectionId}/graph`)
+    const qs = bankId ? `?bank_id=${encodeURIComponent(bankId)}` : "";
+    fetch(`/api/hindsight/${connectionId}/graph${qs}`)
       .then(async (res) => {
         const data: HindsightGraphResponse = await res.json();
         if (cancelled) return;
@@ -96,7 +100,7 @@ export function MemoryConstellation({
     return () => {
       cancelled = true;
     };
-  }, [connectionId]);
+  }, [connectionId, bankId]);
 
   // --- Build layout model (force simulation input) ---
   const layout = useMemo(() => {
@@ -191,6 +195,53 @@ export function MemoryConstellation({
       "(prefers-reduced-motion: reduce)",
     ).matches;
 
+    // In compact mode, paint a faint static backdrop the moment the canvas
+    // appears — the auto-fit view can otherwise show a collapsed cloud of
+    // nodes for the first ~second while the simulation settles.
+    const paintBackdrop = () => {
+      const l = layoutRef.current;
+      const ctx = canvas.getContext("2d");
+      if (!l || !ctx) return;
+      const w = canvas.width / dpr;
+      const h = canvas.height / dpr;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const n of l.nodes) {
+        if (n.x < minX) minX = n.x;
+        if (n.x > maxX) maxX = n.x;
+        if (n.y < minY) minY = n.y;
+        if (n.y > maxY) maxY = n.y;
+      }
+      const spanX = Math.max(1, maxX - minX);
+      const spanY = Math.max(1, maxY - minY);
+      const bs = Math.min((w * 0.9) / spanX, (h * 0.9) / spanY, 3);
+      const bx = w / 2 - ((minX + maxX) / 2) * bs;
+      const by = h / 2 - ((minY + maxY) / 2) * bs;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      ctx.translate(bx, by);
+      ctx.scale(bs, bs);
+      ctx.lineWidth = 0.5 / bs;
+      for (const e of l.edges) {
+        const na = l.nodes[e.a];
+        const nb = l.nodes[e.b];
+        ctx.strokeStyle = "rgba(37, 99, 235, 0.05)";
+        ctx.beginPath();
+        ctx.moveTo(na.x, na.y);
+        ctx.lineTo(nb.x, nb.y);
+        ctx.stroke();
+      }
+      for (const n of l.nodes) {
+        const t = l.maxDegree > 0 ? n.degree / l.maxDegree : 0;
+        const radius = 1.5 + t * 1.5;
+        const { r, g, b } = degreeColor(t);
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, radius, 0, Math.PI * 2);
+        ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+        ctx.fill();
+      }
+    };
+    if (mode === "compact" && layout) paintBackdrop();
+
     const draw = () => {
       const l = layoutRef.current;
       if (!l) return;
@@ -208,10 +259,10 @@ export function MemoryConstellation({
       // Target velocity: ~0.05 rad/s when rotating, 0 when paused.
       // Smart pause: dragging or hovering suppresses rotation, and an
       // explicit selection freezes it completely (the graph locks in place
-      // while a memory is inspected). The Pause/Play button toggles it.
+      // while a memory is inspected). The Pause/Play button toggles it in
+      // both compact and interactive modes.
       const tabHidden = document.hidden;
-      const rotationEnabled =
-        !tabHidden && !(mode === "interactive" && pausedRef.current);
+      const rotationEnabled = !tabHidden && !pausedRef.current;
       const selectionFrozen =
         mode === "interactive" && selectedRef.current !== null;
       const targetVelocity =
@@ -605,6 +656,15 @@ export function MemoryConstellation({
               </button>
             )}
           </div>
+        )}
+        {mode === "compact" && (
+          <button
+            onClick={() => setPaused((p) => !p)}
+            className="absolute top-0.5 right-0.5 p-1 rounded-md text-gray-600 hover:text-gray-300 opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 transition-all"
+            title={paused ? "Resume rotation" : "Pause rotation"}
+          >
+            {paused ? <Play size={10} /> : <Pause size={10} />}
+          </button>
         )}
       </div>
 

@@ -17,6 +17,9 @@ function DashboardContent() {
   const { demoMode, toggleDemoMode, loading, lastUpdated, refresh, connections } =
     useDashboard();
   const [drawerId, setDrawerId] = useState<string | null>(null);
+  const [drawerTab, setDrawerTab] = useState<
+    "overview" | "playground" | "constellation" | "activity" | undefined
+  >(undefined);
   const [modalOpen, setModalOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -167,13 +170,28 @@ function DashboardContent() {
         </div>
 
         {/* Service Cards Grid */}
-        <ServiceGrid onInspect={setDrawerId} />
+        <ServiceGrid
+          onInspect={(id) => {
+            setDrawerTab(undefined);
+            setDrawerId(id);
+          }}
+          onInspectTab={(id, tab) => {
+            setDrawerTab(tab);
+            setDrawerId(id);
+          }}
+          onEdit={(id) => {
+            setEditId(id);
+            setModalOpen(true);
+          }}
+        />
       </main>
 
       {/* Details Drawer */}
       {drawerId && (
         <DetailsDrawer
+          key={`${drawerId}:${drawerTab ?? "default"}`}
           connectionId={drawerId}
+          initialTab={drawerTab}
           onClose={() => setDrawerId(null)}
           onEdit={(id) => {
             setEditId(id);
