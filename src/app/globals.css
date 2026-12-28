@@ -131,6 +131,12 @@ body {
   stroke: rgba(34, 211, 238, 0.7) !important;
 }
 
+/* Edit mode: rose hover tint signals the edge is targeted for removal */
+.react-flow__edge:hover .synapse-edge-editable {
+  stroke: rgba(251, 113, 133, 0.8) !important;
+  stroke-width: 2px !important;
+}
+
 .react-flow__edge.selected path {
   stroke: #FB7185;
 }

@@ -32,6 +32,8 @@ import {
   LayoutGrid,
   Save,
   Check,
+  Waves,
+  Minus,
 } from "lucide-react";
 
 const COLLAPSE_KEY = "synapse-topology-collapsed";
@@ -161,7 +163,7 @@ const nodeTypes = { synapse: SynapseNode };
 
 // --- Custom edge: smoothstep, animated cyan dot when live ---
 
-type SynapseEdgeData = { active: boolean };
+type SynapseEdgeData = { active: boolean; interactionWidth?: number };
 
 /** Edge type bound for React Flow generics (data payload typed) */
 type SynapseEdge = Edge<SynapseEdgeData>;
@@ -169,6 +171,13 @@ type SynapseEdge = Edge<SynapseEdgeData>;
 /** Module-level edge remover set by the editor so the edge's × button can
  *  delete itself without prop drilling through custom edge components */
 let removeEdgeById: ((id: string) => void) | null = null;
+
+/** Module-level edge style mode: flowing = animated dots, solid = static */
+let edgeStyleMode: "flowing" | "solid" = "flowing";
+
+/** Module-level flag set while the topology editor is in edit mode, so edge
+ *  hover styling and the wide hit target only apply there */
+let edgeInteractive = false;
 
 function SynapseEdge({
   id,
@@ -182,6 +191,8 @@ function SynapseEdge({
   selected,
 }: EdgeProps) {
   const d = (data ?? {}) as SynapseEdgeData;
+  // active = both endpoints online; false = dim the line
+  const dimmed = !d.active;
   const [path, labelX, labelY] = getSmoothStepPath({
     sourceX,
     sourceY,
@@ -196,17 +207,30 @@ function SynapseEdge({
     ? "#FB7185"
     : d.active
       ? "rgba(34, 211, 238, 0.45)"
-      : "rgba(129, 140, 248, 0.3)";
+      : dimmed
+        ? "rgba(129, 140, 248, 0.12)"
+        : "rgba(129, 140, 248, 0.3)";
 
   return (
     <>
+      {/* Wide invisible hit target so edges are easy to click in edit mode */}
+      {edgeInteractive && (
+        <path
+          d={path}
+          fill="none"
+          stroke="transparent"
+          strokeWidth={20}
+          className="cursor-pointer synapse-edge-hit"
+          pointerEvents="stroke"
+        />
+      )}
       <BaseEdge
         id={id}
         path={path}
-        className="synapse-flow-edge"
+        className={`synapse-flow-edge${edgeInteractive ? " synapse-edge-editable" : ""}`}
         style={{ stroke, strokeWidth: selected ? 1.8 : 1.5 }}
       />
-      {d.active && !selected && (
+      {edgeStyleMode === "flowing" && d.active && !selected && (
         <circle r={2.5} fill="#22D3EE">
           <animateMotion path={path} dur="3s" repeatCount="indefinite" />
         </circle>
@@ -290,6 +314,7 @@ function nearestHandles(
 // --- Editor canvas ---
 
 const EDGE_KEY = "synapse-topology-edges";
+const EDGE_STYLE_KEY = "synapse-topology-edge-style";
 
 type StoredEdge = {
   id: string;
@@ -298,6 +323,14 @@ type StoredEdge = {
   sourceHandle: string | null;
   targetHandle: string | null;
 };
+
+function loadStoredEdgeStyle(): "flowing" | "solid" {
+  try {
+    return localStorage.getItem(EDGE_STYLE_KEY) === "solid" ? "solid" : "flowing";
+  } catch {
+    return "flowing";
+  }
+}
 
 function loadStoredEdges(): StoredEdge[] | null {
   try {
@@ -349,6 +382,35 @@ function TopologyEditor({
   const didFitRef = useRef(false);
   const prevEditModeRef = useRef(editMode);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  /** Edge ids the user has deleted this session — blocks re-seeding */
+  const deletedEdgeIdsRef = useRef<Set<string>>(new Set());
+  const [edgeStyle, setEdgeStyle] = useState<"flowing" | "solid">(
+    loadStoredEdgeStyle,
+  );
+
+  // Feed the module-level edge style/interactivity flags used by SynapseEdge
+  useEffect(() => {
+    edgeStyleMode = edgeStyle;
+  }, [edgeStyle]);
+  useEffect(() => {
+    edgeInteractive = editMode;
+    return () => {
+      edgeInteractive = false;
+    };
+  }, [editMode]);
+
+  const toggleEdgeStyle = useCallback(() => {
+    setEdgeStyle((prev) => {
+      const next = prev === "flowing" ? "solid" : "flowing";
+      edgeStyleMode = next;
+      try {
+        localStorage.setItem(EDGE_STYLE_KEY, next);
+      } catch {
+        // non-critical
+      }
+      return next;
+    });
+  }, []);
 
   /** Fit options that always allow zooming out far enough to fit all nodes */
   const fitOpts = useMemo(
@@ -426,6 +488,8 @@ function TopologyEditor({
 
   const removeEdge = useCallback(
     (edgeId: string) => {
+      // Record the deletion so seeding/re-render effects never re-add it
+      deletedEdgeIdsRef.current.add(edgeId);
       setEdges((prev) => prev.filter((e) => e.id !== edgeId));
     },
     [setEdges],
@@ -434,6 +498,7 @@ function TopologyEditor({
   // Wire the edge × button to this editor instance
   useEffect(() => {
     removeEdgeById = (edgeId: string) => {
+      deletedEdgeIdsRef.current.add(edgeId);
       setEdges((prev) => prev.filter((e) => e.id !== edgeId));
     };
     return () => {
@@ -449,7 +514,11 @@ function TopologyEditor({
   useEffect(() => {
     const prevIds = prevEdgeIdsRef.current;
     const nextIds = new Set(edges.map((e) => e.id));
-    const removed = [...prevIds].some((id) => !nextIds.has(id));
+    // Record user-deleted ids so no effect can re-add them
+    for (const id of prevIds) {
+      if (!nextIds.has(id)) deletedEdgeIdsRef.current.add(id);
+    }
+    const removed = prevIds.size !== nextIds.size && [...prevIds].some((id) => !nextIds.has(id));
     prevEdgeIdsRef.current = nextIds;
     const ids = connectionIdsRef.current;
     const pruned = pruneEdges(edges, ids);
@@ -558,6 +627,8 @@ function TopologyEditor({
       for (const conn of connections) {
         for (const target of conn.connectsTo) {
           if (!ids.has(target)) continue;
+          const edgeId = `${conn.id}->${target}`;
+          if (deletedEdgeIdsRef.current.has(edgeId)) continue;
           const sp = nodeMap.get(conn.id)?.position ?? autoPosition(0);
           const tp = nodeMap.get(target)?.position ?? autoPosition(1);
           const { sourceHandle, targetHandle } = nearestHandles(sp, tp);
@@ -568,6 +639,7 @@ function TopologyEditor({
             sourceHandle,
             targetHandle,
             type: "synapse",
+            interactionWidth: 24,
             data: { active: false },
           });
         }
@@ -603,6 +675,8 @@ function TopologyEditor({
       // non-critical
     }
     positionsRef.current = {};
+    // Reset Layout is an explicit user action — clear the deletion guard too
+    deletedEdgeIdsRef.current = new Set();
     setNodes((prev) =>
       prev.map((n, i) => ({ ...n, position: autoPosition(i) })),
     );
@@ -623,6 +697,7 @@ function TopologyEditor({
             sourceHandle,
             targetHandle,
             type: "synapse",
+            interactionWidth: 24,
             data: { active: false },
           });
         }
@@ -683,6 +758,18 @@ function TopologyEditor({
       {editMode && (
         <div className="absolute top-2 right-2 z-10 flex items-center gap-1.5">
           <button
+            onClick={toggleEdgeStyle}
+            className="flex items-center gap-1 px-2 py-1 rounded-md bg-[#11141D]/90 border border-white/[0.1] text-[10px] text-gray-400 hover:text-gray-200 transition-colors"
+            title={
+              edgeStyle === "flowing"
+                ? "Edge style: flowing (animated dots) — click for solid"
+                : "Edge style: solid — click for flowing"
+            }
+          >
+            {edgeStyle === "flowing" ? <Waves size={11} /> : <Minus size={11} />}
+            {edgeStyle === "flowing" ? "Flowing" : "Solid"}
+          </button>
+          <button
             onClick={handleAutoLayout}
             className="flex items-center gap-1 px-2 py-1 rounded-md bg-[#11141D]/90 border border-white/[0.1] text-[10px] text-gray-400 hover:text-gray-200 transition-colors"
             title="Reset layout: auto-arrange nodes and fit view"
@@ -704,7 +791,7 @@ function TopologyEditor({
 
       <ReactFlow
         nodes={nodes}
-        edges={edges}
+        edges={edges.map((e) => ({ interactionWidth: 24, ...e }))}
         onEdgesChange={onEdgesChange}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
