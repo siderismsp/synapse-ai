@@ -20,6 +20,7 @@ interface LayoutNode {
 }
 
 interface LayoutEdge {
+  id: string;
   a: number; // index into nodes
   b: number;
   linkType?: string;
@@ -33,24 +34,25 @@ interface MemoryConstellationProps {
   height?: number;
 }
 
-/** Blue → coral color scale by normalized link count */
-function degreeColor(t: number): string {
-  // Blue (#3B82F6) → cyan (#22D3EE) → amber (#FBBF24) → coral (#FB7185)
-  const stops: [number, number, number][] = [
-    [59, 130, 246],
-    [34, 211, 238],
-    [251, 191, 36],
-    [251, 113, 133],
-  ];
-  const clamped = Math.max(0, Math.min(1, t));
-  const seg = clamped * (stops.length - 1);
-  const i = Math.min(Math.floor(seg), stops.length - 2);
-  const f = seg - i;
-  const r = Math.round(stops[i][0] + (stops[i + 1][0] - stops[i][0]) * f);
-  const g = Math.round(stops[i][1] + (stops[i + 1][1] - stops[i][1]) * f);
-  const b = Math.round(stops[i][2] + (stops[i + 1][2] - stops[i][2]) * f);
-  return `rgb(${r}, ${g}, ${b})`;
+interface RGB {
+  r: number;
+  g: number;
+  b: number;
 }
+
+/** Muted indigo (#7c6cf0) → warm coral (#f07152) scale by link count */
+function degreeColor(t: number): RGB {
+  const from: [number, number, number] = [124, 108, 240]; // #7c6cf0
+  const to: [number, number, number] = [240, 113, 82]; // #f07152
+  const clamped = Math.max(0, Math.min(1, t));
+  const r = Math.round(from[0] + (to[0] - from[0]) * clamped);
+  const g = Math.round(from[1] + (to[1] - from[1]) * clamped);
+  const b = Math.round(from[2] + (to[2] - from[2]) * clamped);
+  return { r, g, b };
+}
+
+/** Max edges rendered in compact mode (keeps the mini-card crisp) */
+const COMPACT_MAX_EDGES = 1500;
 
 export function MemoryConstellation({
   connectionId,
@@ -120,15 +122,28 @@ export function MemoryConstellation({
       const a = indexById.get(e.source);
       const b = indexById.get(e.target);
       if (a !== undefined && b !== undefined && a !== b) {
-        edges.push({ a, b, linkType: e.linkType });
+        edges.push({ id: e.id, a, b, linkType: e.linkType });
         nodes[a].degree++;
         nodes[b].degree++;
       }
     }
 
+    // In compact mode, cap rendered edges to the strongest (highest-weight)
+    // links so the mini-card stays crisp with 10k+ edges.
+    let renderEdges = edges;
+    if (mode === "compact" && edges.length > COMPACT_MAX_EDGES) {
+      const weightById = new Map<string, number>();
+      for (const ge of graph.edges) {
+        weightById.set(ge.id, ge.weight ?? 1);
+      }
+      renderEdges = [...edges]
+        .sort((x, y) => (weightById.get(y.id) ?? 1) - (weightById.get(x.id) ?? 1))
+        .slice(0, COMPACT_MAX_EDGES);
+    }
+
     const maxDegree = Math.max(1, ...nodes.map((n) => n.degree));
-    return { nodes, edges, maxDegree };
-  }, [graph]);
+    return { nodes, edges: renderEdges, maxDegree };
+  }, [graph, mode]);
 
   // Pan/zoom + hover state (interactive mode)
   const viewRef = useRef({ scale: 1, offsetX: 0, offsetY: 0 });
@@ -192,7 +207,7 @@ export function MemoryConstellation({
       if (simulate) {
         const { nodes, edges } = l;
         // Repulsion (approximate: only neighbors within a radius via grid)
-        const cell = 60;
+        const cell = 90;
         const grid = new Map<string, number[]>();
         for (let i = 0; i < nodes.length; i++) {
           const key = `${Math.floor(nodes[i].x / cell)},${Math.floor(nodes[i].y / cell)}`;
@@ -220,7 +235,7 @@ export function MemoryConstellation({
                   dist2 = 1;
                 }
                 if (dist2 > cell * cell) continue;
-                const force = 120 / dist2;
+                const force = 420 / dist2;
                 const dist = Math.sqrt(dist2);
                 ni.vx += (ddx / dist) * force;
                 ni.vy += (ddy / dist) * force;
@@ -237,8 +252,8 @@ export function MemoryConstellation({
           const dx = nb.x - na.x;
           const dy = nb.y - na.y;
           const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-          const target = 70;
-          const force = (dist - target) * 0.004;
+          const target = 110;
+          const force = (dist - target) * 0.002;
           na.vx += (dx / dist) * force * dist;
           na.vy += (dy / dist) * force * dist;
           nb.vx -= (dx / dist) * force * dist;
@@ -246,8 +261,8 @@ export function MemoryConstellation({
         }
         // Gentle centering + integrate
         for (const n of nodes) {
-          n.vx -= n.x * 0.0015;
-          n.vy -= n.y * 0.0015;
+          n.vx -= n.x * 0.0006;
+          n.vy -= n.y * 0.0006;
           n.vx *= 0.85;
           n.vy *= 0.85;
           n.x += n.vx;
@@ -269,7 +284,8 @@ export function MemoryConstellation({
         }
         const spanX = Math.max(1, maxX - minX);
         const spanY = Math.max(1, maxY - minY);
-        scale = Math.min((w - 24) / spanX, (h - 24) / spanY, 2.2);
+        // Fill ~90% of the card so the constellation spreads edge-to-edge
+        scale = Math.min((w * 0.9) / spanX, (h * 0.9) / spanY, 3);
         ox = w / 2 - ((minX + maxX) / 2) * scale;
         oy = h / 2 - ((minY + maxY) / 2) * scale;
         viewRef.current = { scale, offsetX: ox, offsetY: oy };
@@ -302,7 +318,7 @@ export function MemoryConstellation({
         }
       }
 
-      ctx.lineWidth = Math.max(0.4, 1 / scale);
+      ctx.lineWidth = 0.5 / scale;
       for (const e of l.edges) {
         const na = l.nodes[e.a];
         const nb = l.nodes[e.b];
@@ -310,12 +326,12 @@ export function MemoryConstellation({
           highlightIdx !== null &&
           (e.a === highlightIdx || e.b === highlightIdx);
         if (highlightIdx !== null && !isHighlighted) {
-          ctx.strokeStyle = "rgba(148, 163, 184, 0.04)";
+          ctx.strokeStyle = "rgba(37, 99, 235, 0.02)";
         } else if (isHighlighted) {
-          ctx.strokeStyle = "rgba(34, 211, 238, 0.55)";
-          ctx.lineWidth = Math.max(0.8, 1.6 / scale);
+          ctx.strokeStyle = "rgba(96, 165, 250, 0.45)";
+          ctx.lineWidth = Math.max(0.8, 1.4 / scale);
         } else {
-          ctx.strokeStyle = "rgba(148, 163, 184, 0.12)";
+          ctx.strokeStyle = "rgba(37, 99, 235, 0.05)";
         }
         ctx.beginPath();
         ctx.moveTo(na.x, na.y);
@@ -324,34 +340,37 @@ export function MemoryConstellation({
       }
 
       // Nodes
+      const [minR, maxR] = mode === "compact" ? [1.5, 3] : [2, 4.5];
       for (let i = 0; i < l.nodes.length; i++) {
         const n = l.nodes[i];
         const t = n.degree / l.maxDegree;
-        const radius = 2.5 + t * 4.5;
-        const color = degreeColor(t);
+        const radius = minR + t * (maxR - minR);
+        const { r, g, b } = degreeColor(t);
         const dimmed =
           highlightIdx !== null &&
           i !== highlightIdx &&
           !connectedToHover.has(i);
 
-        // Subtle glow for well-connected nodes (compact mode keeps it cheap)
-        if (!dimmed && (t > 0.35 || i === highlightIdx)) {
+        // Very subtle soft outer glow for well-connected nodes
+        if (!dimmed && (t > 0.4 || i === highlightIdx)) {
           ctx.beginPath();
-          ctx.arc(n.x, n.y, radius * 2.4, 0, Math.PI * 2);
-          ctx.fillStyle = color.replace("rgb", "rgba").replace(")", ", 0.10)");
+          ctx.arc(n.x, n.y, radius * 2.2, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.06)`;
           ctx.fill();
         }
 
         ctx.beginPath();
         ctx.arc(n.x, n.y, radius, 0, Math.PI * 2);
-        ctx.fillStyle = dimmed ? "rgba(100, 116, 139, 0.35)" : color;
+        ctx.fillStyle = dimmed
+          ? `rgba(${r}, ${g}, ${b}, 0.15)`
+          : `rgb(${r}, ${g}, ${b})`;
         ctx.fill();
 
         if (i === highlightIdx) {
           ctx.beginPath();
           ctx.arc(n.x, n.y, radius + 2 / scale, 0, Math.PI * 2);
-          ctx.strokeStyle = "#22D3EE";
-          ctx.lineWidth = Math.max(1, 1.5 / scale);
+          ctx.strokeStyle = "rgba(96, 165, 250, 0.7)";
+          ctx.lineWidth = Math.max(1, 1.2 / scale);
           ctx.stroke();
         }
       }
