@@ -11,6 +11,7 @@ import {
   Position,
   useEdgesState,
   useReactFlow,
+  ReactFlowProvider,
   getSmoothStepPath,
   type Node,
   type Edge,
@@ -588,7 +589,16 @@ function TopologyEditor({
   );
 }
 
-export function TopologyMap({ onNodeClick }: TopologyMapProps) {
+export function TopologyMap(props: TopologyMapProps) {
+  // useReactFlow (fitView etc.) requires a ReactFlowProvider ancestor
+  return (
+    <ReactFlowProvider>
+      <TopologyMapInner {...props} />
+    </ReactFlowProvider>
+  );
+}
+
+function TopologyMapInner({ onNodeClick }: TopologyMapProps) {
   const { status, connections } = useDashboard();
   const [collapsed, setCollapsed] = useState(false);
   const [editMode, setEditMode] = useState(false);
