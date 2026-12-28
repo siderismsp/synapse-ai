@@ -304,7 +304,8 @@ const ServiceCard = memo(function ServiceCard({
             Playground
           </button>
         )}
-        {connection.webUiUrl && (
+        {/* Services cards skip Open UI — each endpoint row links to its own service */}
+        {!isServices && connection.webUiUrl && (
           <a
             href={connection.webUiUrl}
             target="_blank"
