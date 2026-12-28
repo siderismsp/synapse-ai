@@ -32,7 +32,8 @@ export async function POST(
   try {
     const body: ConnectionCreateRequest = await req.json();
 
-    // Validate required fields (services watchlists are endpoint-driven)
+    // Validate required fields (services watchlists are endpoint-driven;
+    // empty baseUrl is acceptable for them)
     if (!body.name || !body.type || (!body.baseUrl && body.type !== "services")) {
       return NextResponse.json(
         { error: "Missing required fields: name, type, baseUrl" },
@@ -42,14 +43,16 @@ export async function POST(
 
     const connections = loadConnections();
 
-    // Generate unique ID
-    const id =
-      body.name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "") +
-      "-" +
-      Date.now().toString(36);
+    // Generate unique ID (deterministic per name for services so the empty
+    // baseUrl doesn't affect identity; timestamp suffix only when needed)
+    const slug = body.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    let id = slug;
+    if (connections.some((c) => c.id === id)) {
+      id = `${slug}-${Date.now().toString(36)}`;
+    }
 
     // Check for duplicate ID
     if (connections.some((c) => c.id === id)) {

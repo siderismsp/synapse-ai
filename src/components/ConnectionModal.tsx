@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useDashboard } from "./DashboardProvider";
+import { EndpointsEditor, newEndpointDraft, draftsToEndpoints } from "./EndpointsEditor";
+import type { EndpointDraft } from "./EndpointsEditor";
 import { X } from "lucide-react";
 import type { ProviderType, ConnectionCategory } from "@/lib/types";
 
@@ -81,6 +83,7 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
   const [category, setCategory] = useState<ConnectionCategory>("local-engine");
   const [webUiUrl, setWebUiUrl] = useState("");
   const [memoryType, setMemoryType] = useState("");
+  const [endpointDrafts, setEndpointDrafts] = useState<EndpointDraft[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -94,6 +97,37 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
       setCategory(existing?.category ?? "local-engine");
       setWebUiUrl(existing?.webUiUrl ?? "");
       setMemoryType(existing?.memoryType ?? "");
+      // Pre-populate the endpoints editor; fall back to parsing a legacy
+      // baseUrl into a single row for older services connections.
+      if (existing?.type === "services" && (existing.endpoints?.length ?? 0) > 0) {
+        setEndpointDrafts(
+          existing.endpoints!.map((ep) => ({
+            id: ep.id,
+            name: ep.name,
+            protocol: ep.protocol,
+            host: ep.host,
+            port: String(ep.port),
+            path: ep.path ?? "/",
+          })),
+        );
+      } else if (existing?.type === "services" && existing.baseUrl) {
+        try {
+          const u = new URL(existing.baseUrl);
+          setEndpointDrafts([
+            {
+              ...newEndpointDraft(),
+              protocol: u.protocol === "https:" ? "https" : "http",
+              host: u.hostname,
+              port: u.port || (u.protocol === "https:" ? "443" : "80"),
+              path: u.pathname && u.pathname !== "/" ? u.pathname : "/",
+            },
+          ]);
+        } catch {
+          setEndpointDrafts([]);
+        }
+      } else {
+        setEndpointDrafts([]);
+      }
       setSaving(false);
       setError(null);
     }
@@ -101,12 +135,18 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
 
   if (!open) return null;
 
+  const isServices = type === "services";
+
   const handlePresetChange = (presetType: ProviderType) => {
     setType(presetType);
     const preset = PROVIDER_PRESETS.find((p) => p.type === presetType);
     if (preset) {
       setBaseUrl(preset.defaultUrl);
       setCategory(preset.category);
+    }
+    if (presetType === "services" && !existing) {
+      // Start fresh with one empty row when switching into watchlist mode
+      setEndpointDrafts([newEndpointDraft()]);
     }
   };
 
@@ -116,14 +156,26 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
     setError(null);
 
     try {
+      let endpointsPayload: ReturnType<typeof draftsToEndpoints> | undefined;
+      if (isServices) {
+        endpointsPayload = draftsToEndpoints(endpointDrafts);
+        if (typeof endpointsPayload === "string") {
+          setError(endpointsPayload);
+          setSaving(false);
+          return;
+        }
+      }
+
       const data = {
         name,
         type,
-        baseUrl,
+        // Services watchlists are endpoint-driven; baseUrl stays optional
+        baseUrl: isServices ? "" : baseUrl,
         apiKeyRef: apiKeyRef || null,
         category,
         webUiUrl: webUiUrl || null,
         ...(type === "proxmox" && { memoryType: memoryType.trim() || null }),
+        ...(isServices && { endpoints: endpointsPayload }),
       };
 
       if (existing) {
@@ -170,7 +222,9 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
       >
         {/* Modal */}
         <div
-          className="surface-panel-elevated w-full max-w-md mx-4 modal-content"
+          className={`surface-panel-elevated w-full mx-4 modal-content ${
+            isServices ? "max-w-2xl" : "max-w-md"
+          }`}
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}
@@ -221,53 +275,67 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
               />
             </div>
 
-            {/* Base URL */}
-            <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1.5">
-                Base URL
-              </label>
-              <input
-                type="url"
-                value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
-                placeholder="http://localhost:8080"
-                required
-                className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-cyan/40 telemetry"
+            {/* Inline endpoints editor (services watchlists only) */}
+            {isServices && (
+              <EndpointsEditor
+                endpoints={endpointDrafts}
+                onChange={setEndpointDrafts}
               />
-            </div>
+            )}
 
-            {/* API Key Ref */}
-            <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1.5">
-                API Key (env var reference)
-              </label>
-              <input
-                type="text"
-                value={apiKeyRef}
-                onChange={(e) => setApiKeyRef(e.target.value)}
-                placeholder="env:MY_API_KEY"
-                className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-cyan/40 telemetry"
-              />
-              <p className="text-[10px] text-gray-600 mt-1">
-                {type === "proxmox"
-                  ? 'Format: env:PROXMOX_TOKEN — token value as user@realm!tokenid=secret'
-                  : 'Use "env:VAR_NAME" to reference an environment variable'}
-              </p>
-            </div>
+            {/* Base URL (hidden for services — endpoints replace it) */}
+            {!isServices && (
+              <div>
+                <label className="block text-xs font-medium text-gray-400 mb-1.5">
+                  Base URL
+                </label>
+                <input
+                  type="url"
+                  value={baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                  placeholder="http://localhost:8080"
+                  required
+                  className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-cyan/40 telemetry"
+                />
+              </div>
+            )}
 
-            {/* Web UI URL */}
-            <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1.5">
-                Web UI URL (optional)
-              </label>
-              <input
-                type="url"
-                value={webUiUrl}
-                onChange={(e) => setWebUiUrl(e.target.value)}
-                placeholder="http://localhost:3000"
-                className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-cyan/40 telemetry"
-              />
-            </div>
+            {/* API Key Ref (hidden for services) */}
+            {!isServices && (
+              <div>
+                <label className="block text-xs font-medium text-gray-400 mb-1.5">
+                  API Key (env var reference)
+                </label>
+                <input
+                  type="text"
+                  value={apiKeyRef}
+                  onChange={(e) => setApiKeyRef(e.target.value)}
+                  placeholder="env:MY_API_KEY"
+                  className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-cyan/40 telemetry"
+                />
+                <p className="text-[10px] text-gray-600 mt-1">
+                  {type === "proxmox"
+                    ? 'Format: env:PROXMOX_TOKEN — token value as user@realm!tokenid=secret'
+                    : 'Use "env:VAR_NAME" to reference an environment variable'}
+                </p>
+              </div>
+            )}
+
+            {/* Web UI URL (hidden for services) */}
+            {!isServices && (
+              <div>
+                <label className="block text-xs font-medium text-gray-400 mb-1.5">
+                  Web UI URL (optional)
+                </label>
+                <input
+                  type="url"
+                  value={webUiUrl}
+                  onChange={(e) => setWebUiUrl(e.target.value)}
+                  placeholder="http://localhost:3000"
+                  className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-cyan/40 telemetry"
+                />
+              </div>
+            )}
 
             {/* Memory Type (Proxmox display label) */}
             {type === "proxmox" && (

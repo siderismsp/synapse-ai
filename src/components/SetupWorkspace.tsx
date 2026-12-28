@@ -21,7 +21,14 @@ import type {
   ProviderType,
   ConnectionCategory,
   MaskedConnection,
+  ServiceEndpoint,
 } from "@/lib/types";
+import {
+  EndpointsEditor,
+  newEndpointDraft,
+  draftsToEndpoints,
+} from "./EndpointsEditor";
+import type { EndpointDraft } from "./EndpointsEditor";
 import type { TestConnectionResponse } from "@/app/api/test-connection/route";
 
 // --- Provider presets (mirrors ConnectionModal) ---
@@ -121,6 +128,7 @@ export function SetupWorkspace({ onExit, onEdit }: SetupWorkspaceProps) {
   const [apiKeyRef, setApiKeyRef] = useState("");
   const [webUiUrl, setWebUiUrl] = useState("");
   const [memoryType, setMemoryType] = useState("");
+  const [endpointDrafts, setEndpointDrafts] = useState<EndpointDraft[]>([]);
   const [category, setCategory] = useState<ConnectionCategory>("local-engine");
 
   const [testing, setTesting] = useState(false);
@@ -144,6 +152,9 @@ export function SetupWorkspace({ onExit, onEdit }: SetupWorkspaceProps) {
       setBaseUrl(preset.defaultUrl);
       setCategory(preset.category);
     }
+    if (presetType === "services") {
+      setEndpointDrafts([newEndpointDraft()]);
+    }
     setFormTest(null);
   };
 
@@ -158,9 +169,15 @@ export function SetupWorkspace({ onExit, onEdit }: SetupWorkspaceProps) {
         body: JSON.stringify({
           name,
           type,
-          baseUrl,
+          baseUrl: type === "services" ? "" : baseUrl,
           apiKeyRef: apiKeyRef || null,
           category,
+          ...(type === "services" && {
+            endpoints: (() => {
+              const c = draftsToEndpoints(endpointDrafts);
+              return Array.isArray(c) ? c : [];
+            })(),
+          }),
         }),
       });
       const result: TestConnectionResponse = await res.json();
@@ -184,23 +201,35 @@ export function SetupWorkspace({ onExit, onEdit }: SetupWorkspaceProps) {
       setFormError("Display name is required");
       return;
     }
+    let endpointsPayload: ServiceEndpoint[] | undefined;
+    if (type === "services") {
+      const converted = draftsToEndpoints(endpointDrafts);
+      if (typeof converted === "string") {
+        setFormError(converted);
+        return;
+      }
+      endpointsPayload = converted;
+    }
     setSaving(true);
     setFormError(null);
     try {
       await addConnection({
         name: name.trim(),
         type,
-        baseUrl,
+        // Services watchlists are endpoint-driven; baseUrl stays optional
+        baseUrl: type === "services" ? "" : baseUrl,
         apiKeyRef: apiKeyRef || null,
         category,
         webUiUrl: webUiUrl || null,
         ...(type === "proxmox" && { memoryType: memoryType.trim() || null }),
+        ...(type === "services" && { endpoints: endpointsPayload }),
       });
       // Reset form for the next connection
       setName("");
       setApiKeyRef("");
       setWebUiUrl("");
       setMemoryType("");
+      setEndpointDrafts(type === "services" ? [newEndpointDraft()] : []);
       setFormTest(null);
     } catch (err) {
       setFormError(
@@ -335,52 +364,66 @@ export function SetupWorkspace({ onExit, onEdit }: SetupWorkspaceProps) {
             />
           </div>
 
-          {/* Base URL */}
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-gray-400">Base URL</label>
-            <input
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder="http://localhost:8080"
-              className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm telemetry text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-cyan/40"
+          {/* Inline endpoints editor (services watchlists only) */}
+          {type === "services" && (
+            <EndpointsEditor
+              endpoints={endpointDrafts}
+              onChange={setEndpointDrafts}
             />
-            <p className="text-[10px] text-gray-600">
-              Tip: when Synapse runs in Docker, use your host&apos;s LAN IP (e.g.
-              <span className="telemetry"> http://192.168.1.10:11434</span>) instead
-              of <span className="telemetry">localhost</span>.
-            </p>
-          </div>
+          )}
 
-          {/* API key */}
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-gray-400">
-              API Key (env var reference)
-            </label>
-            <input
-              value={apiKeyRef}
-              onChange={(e) => setApiKeyRef(e.target.value)}
-              placeholder="env:MY_API_KEY"
-              className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm telemetry text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-cyan/40"
-            />
-            <p className="text-[10px] text-gray-600">
-              {type === "proxmox"
-                ? "Format: env:PROXMOX_TOKEN — token value as user@realm!tokenid=secret"
-                : 'Use "env:VAR_NAME" to reference an environment variable — raw keys never reach the browser.'}
-            </p>
-          </div>
+          {/* Base URL (hidden for services — endpoints replace it) */}
+          {type !== "services" && (
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-medium text-gray-400">Base URL</label>
+              <input
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                placeholder="http://localhost:8080"
+                className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm telemetry text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-cyan/40"
+              />
+              <p className="text-[10px] text-gray-600">
+                Tip: when Synapse runs in Docker, use your host&apos;s LAN IP (e.g.
+                <span className="telemetry"> http://192.168.1.10:11434</span>) instead
+                of <span className="telemetry">localhost</span>.
+              </p>
+            </div>
+          )}
 
-          {/* Web UI URL */}
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-gray-400">
-              Web UI URL (optional)
-            </label>
-            <input
-              value={webUiUrl}
-              onChange={(e) => setWebUiUrl(e.target.value)}
-              placeholder="http://localhost:3000"
-              className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm telemetry text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-cyan/40"
-            />
-          </div>
+          {/* API key (hidden for services) */}
+          {type !== "services" && (
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-medium text-gray-400">
+                API Key (env var reference)
+              </label>
+              <input
+                value={apiKeyRef}
+                onChange={(e) => setApiKeyRef(e.target.value)}
+                placeholder="env:MY_API_KEY"
+                className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm telemetry text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-cyan/40"
+              />
+              <p className="text-[10px] text-gray-600">
+                {type === "proxmox"
+                  ? "Format: env:PROXMOX_TOKEN — token value as user@realm!tokenid=secret"
+                  : 'Use "env:VAR_NAME" to reference an environment variable — raw keys never reach the browser.'}
+              </p>
+            </div>
+          )}
+
+          {/* Web UI URL (hidden for services) */}
+          {type !== "services" && (
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-medium text-gray-400">
+                Web UI URL (optional)
+              </label>
+              <input
+                value={webUiUrl}
+                onChange={(e) => setWebUiUrl(e.target.value)}
+                placeholder="http://localhost:3000"
+                className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm telemetry text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-cyan/40"
+              />
+            </div>
+          )}
 
           {/* Memory Type (Proxmox display label) */}
           {type === "proxmox" && (
