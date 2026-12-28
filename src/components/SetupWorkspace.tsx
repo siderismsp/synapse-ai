@@ -15,6 +15,7 @@ import {
   Rocket,
   Activity,
   ExternalLink,
+  Sparkles,
 } from "lucide-react";
 import type {
   ProviderType,
@@ -102,6 +103,7 @@ export function SetupWorkspace({ onExit, onEdit }: SetupWorkspaceProps) {
     toggleDemoMode,
     demoMode,
     status,
+    refresh,
   } = useDashboard();
 
   // --- Form state ---
@@ -120,6 +122,8 @@ export function SetupWorkspace({ onExit, onEdit }: SetupWorkspaceProps) {
   // --- Sidebar probe state (per saved connection) ---
   const [probes, setProbes] = useState<ProbeState>({});
   const [testingAll, setTestingAll] = useState(false);
+  const [seeding, setSeeding] = useState(false);
+  const [seedError, setSeedError] = useState<string | null>(null);
 
   const nodeStatusFor = (id: string) =>
     status?.nodes.find((n) => n.connectionId === id);
@@ -231,6 +235,24 @@ export function SetupWorkspace({ onExit, onEdit }: SetupWorkspaceProps) {
       await probeConnection(conn);
     }
     setTestingAll(false);
+  };
+
+  const loadExampleStack = async () => {
+    setSeeding(true);
+    setSeedError(null);
+    try {
+      const res = await fetch("/api/connections/seed", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error ?? `Request failed (${res.status})`);
+      }
+      // Refresh dashboard state so the sidebar picks up the seeded stack
+      await refresh();
+    } catch (err) {
+      setSeedError(err instanceof Error ? err.message : "Failed to load examples");
+    } finally {
+      setSeeding(false);
+    }
   };
 
   const nodeCount = connections.length;
@@ -430,13 +452,28 @@ export function SetupWorkspace({ onExit, onEdit }: SetupWorkspaceProps) {
           </div>
 
           {nodeCount === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center py-12 text-center">
-              <Plug size={22} className="text-gray-700 mb-3" />
+            <div className="flex-1 flex flex-col items-center justify-center py-12 text-center gap-4">
+              <Plug size={22} className="text-gray-700" />
               <p className="text-xs text-gray-500">
                 No connections yet.
                 <br />
                 Add your first service on the left.
               </p>
+              <button
+                onClick={loadExampleStack}
+                disabled={seeding}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs text-gray-400 hover:text-gray-200 hover:bg-white/[0.06] disabled:opacity-40 border border-white/[0.08] transition-colors"
+              >
+                {seeding ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : (
+                  <Sparkles size={12} />
+                )}
+                Load Example Stack
+              </button>
+              {seedError && (
+                <span className="text-[11px] text-rose">{seedError}</span>
+              )}
             </div>
           ) : (
             <ul className="flex flex-col gap-2">

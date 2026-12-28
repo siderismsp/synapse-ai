@@ -82,9 +82,6 @@ cd local-ai-control-center
 # Install dependencies
 npm install
 
-# Copy example config
-cp data/connections.example.json data/connections.json
-
 # Copy env template (optional — for API keys)
 cp .env.example .env.local
 
@@ -92,7 +89,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) — click **Demo** in the header to preview with mock data.
+Open [http://localhost:3000](http://localhost:3000) — the **Initial Setup** view opens on a fresh stack. You can add connections manually, use **Load Example Stack**, or click **Demo** in the header for mock data.
 
 ### Docker Deployment
 
@@ -167,7 +164,7 @@ No dependencies required — uses only Python stdlib (`http.server`, `subprocess
 
 ### `data/connections.json`
 
-This file defines your AI stack. It's auto-created from `connections.example.json` on first run. Edit it directly or use the in-app **+ Add Connection** UI.
+This file defines your AI stack. On a fresh install it starts empty and the in-app **Initial Setup** workflow guides you (add connections manually, or click **Load Example Stack** to copy `connections.example.json`). You can also edit the file directly or use the **+ Add Connection** UI.
 
 ```jsonc
 {

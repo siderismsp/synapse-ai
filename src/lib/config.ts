@@ -7,15 +7,35 @@ const CONNECTIONS_FILE = path.join(DATA_DIR, "connections.json");
 const EXAMPLE_FILE = path.join(DATA_DIR, "connections.example.json");
 
 /**
- * Ensure data/connections.json exists. On first run, copies the example file.
+ * Ensure data/connections.json exists.
+ * A fresh install boots with an empty stack so the Initial Setup
+ * workflow appears; the example file is only copied when the user
+ * explicitly asks for it via POST /api/connections/seed.
  */
 function ensureConnectionsFile(): void {
-  if (!fs.existsSync(CONNECTIONS_FILE) && fs.existsSync(EXAMPLE_FILE)) {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    fs.copyFileSync(EXAMPLE_FILE, CONNECTIONS_FILE);
+  if (!fs.existsSync(CONNECTIONS_FILE)) {
+    fs.writeFileSync(CONNECTIONS_FILE, JSON.stringify({ connections: [] }, null, 2), "utf-8");
   }
+}
+
+/** Copy connections.example.json → connections.json (user-initiated only). */
+export function seedExampleConnections(): { seeded: boolean } {
+  if (!fs.existsSync(EXAMPLE_FILE)) {
+    return { seeded: false };
+  }
+  ensureConnectionsFile();
+  const current: ConnectionsFile = JSON.parse(
+    fs.readFileSync(CONNECTIONS_FILE, "utf-8"),
+  );
+  if ((current.connections ?? []).length > 0) {
+    // Never overwrite an existing stack
+    return { seeded: false };
+  }
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  fs.copyFileSync(EXAMPLE_FILE, CONNECTIONS_FILE);
+  return { seeded: true };
 }
 
 export function loadConnections(): ConnectionConfig[] {
