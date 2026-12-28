@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { Activity, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Activity, ChevronDown, ChevronUp, Trash2 } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import type { ActivityCategory } from "./DashboardProvider";
+
+const COLLAPSE_KEY = "synapse-activity-collapsed";
 
 const CATEGORY_DOT: Record<ActivityCategory, string> = {
   health: "bg-emerald",
@@ -32,9 +34,58 @@ export function LiveActivityPanel({
 }) {
   const { activity, clearActivity } = useDashboard();
   const [filter, setFilter] = useState<"all" | ActivityCategory>("all");
+  const [collapsed, setCollapsed] = useState(false);
+
+  // Load collapse state from localStorage
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(COLLAPSE_KEY);
+      if (stored === "true") setCollapsed(true);
+    } catch {
+      // non-critical
+    }
+  }, []);
+
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(COLLAPSE_KEY, String(next));
+      } catch {
+        // non-critical
+      }
+      return next;
+    });
+  };
 
   const events =
     filter === "all" ? activity : activity.filter((e) => e.category === filter);
+
+  // Collapsed: thin header bar (matches the Topology panel)
+  if (collapsed) {
+    return (
+      <div className="surface-panel px-4 py-2.5 flex items-center justify-between h-full">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="relative flex h-2 w-2 shrink-0">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald opacity-40" />
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald" />
+          </span>
+          <Activity size={14} className="text-emerald/60 shrink-0" />
+          <span className="text-xs font-medium text-gray-400 truncate">Live Activity</span>
+          <span className="telemetry text-[10px] text-gray-600 shrink-0">
+            {activity.length} events
+          </span>
+        </div>
+        <button
+          onClick={toggleCollapsed}
+          className="p-1 rounded hover:bg-white/[0.06] text-gray-500 hover:text-gray-300 transition-colors"
+          title="Expand live activity"
+        >
+          <ChevronDown size={14} />
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="surface-panel p-3 flex flex-col h-full">
@@ -50,13 +101,22 @@ export function LiveActivityPanel({
             Live Activity
           </span>
         </div>
-        <button
-          onClick={clearActivity}
-          className="p-1 rounded text-gray-600 hover:text-gray-300 hover:bg-white/[0.06] transition-colors shrink-0"
-          title="Clear activity"
-        >
-          <Trash2 size={11} />
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            onClick={clearActivity}
+            className="p-1 rounded text-gray-600 hover:text-gray-300 hover:bg-white/[0.06] transition-colors"
+            title="Clear activity"
+          >
+            <Trash2 size={11} />
+          </button>
+          <button
+            onClick={toggleCollapsed}
+            className="p-1 rounded hover:bg-white/[0.06] text-gray-500 hover:text-gray-300 transition-colors"
+            title="Collapse live activity"
+          >
+            <ChevronUp size={14} />
+          </button>
+        </div>
       </div>
 
       {/* Filter pills */}
