@@ -14,6 +14,9 @@ interface PveNode {
 
 interface PveStatus {
   cpu?: number;
+  // Host memory is nested under memory.{used,total} (bytes) in modern PVE
+  // versions; mem/maxmem kept as fallback for older releases.
+  memory?: { used?: number; total?: number };
   mem?: number;
   maxmem?: number;
   uptime?: number;
@@ -137,8 +140,8 @@ export async function GET(
       ),
     ]);
 
-    const memUsed = status.mem ?? 0;
-    const memTotal = status.maxmem ?? 0;
+    const memUsed = status.memory?.used ?? status.mem ?? 0;
+    const memTotal = status.memory?.total ?? status.maxmem ?? 0;
 
     const toGuest = (g: PveGuest, type: "vm" | "ct"): ProxmoxGuest => ({
       vmid: g.vmid ?? 0,
