@@ -85,8 +85,11 @@ interface ServiceCardProps {
   onInspect: (connectionId: string) => void;
   onInspectTab: (connectionId: string, tab: "overview" | "playground") => void;
   onEdit: (connectionId: string) => void;
-  /** When set, the card shows reorder arrows (grid edit mode) */
-  moveDir?: -1 | 0 | 1;
+  /** When set, the card shows the reorder overlay (grid edit mode) */
+  reorderMode?: boolean;
+  /** Whether the first / last position is unavailable (arrow disabled) */
+  atStart?: boolean;
+  atEnd?: boolean;
   onMove?: (connectionId: string, dir: -1 | 1) => void;
 }
 
@@ -96,7 +99,9 @@ function ServiceCard({
   onInspect,
   onInspectTab,
   onEdit,
-  moveDir = 0,
+  reorderMode = false,
+  atStart = false,
+  atEnd = false,
   onMove,
 }: ServiceCardProps) {
   const { latencyHistory, gpuHistory, unloadModel, demoMode } = useDashboard();
@@ -110,7 +115,7 @@ function ServiceCard({
 
   return (
     <div className="relative surface-panel p-4 flex flex-col gap-3 group hover:border-white/[0.12] transition-colors">
-      {moveDir !== 0 ? (
+      {reorderMode ? (
         /* Reorder overlay: dim the card body and show left/right arrows */
         <div
           className="absolute inset-0 z-10 rounded-[inherit] bg-[#090B10]/70 backdrop-blur-[2px] flex items-center justify-center gap-6 cursor-default"
@@ -118,7 +123,7 @@ function ServiceCard({
         >
           <button
             onClick={() => onMove?.(connection.id, -1)}
-            disabled={moveDir === -1}
+            disabled={atStart}
             className="p-2 rounded-full border border-white/[0.1] bg-white/[0.05] text-gray-300 hover:text-cyan hover:border-cyan/40 disabled:opacity-25 disabled:pointer-events-none transition-colors"
             title="Move left"
           >
@@ -127,7 +132,7 @@ function ServiceCard({
           <span className="text-xs text-gray-400 truncate max-w-[110px]">{connection.name}</span>
           <button
             onClick={() => onMove?.(connection.id, 1)}
-            disabled={moveDir === 1}
+            disabled={atEnd}
             className="p-2 rounded-full border border-white/[0.1] bg-white/[0.05] text-gray-300 hover:text-cyan hover:border-cyan/40 disabled:opacity-25 disabled:pointer-events-none transition-colors"
             title="Move right"
           >
@@ -984,7 +989,9 @@ export function ServiceGrid({ onInspect, onInspectTab, onEdit }: ServiceGridProp
             onInspect={onInspect}
             onInspectTab={onInspectTab ?? onInspect}
             onEdit={onEdit ?? (() => undefined)}
-            moveDir={reorderMode ? (i === 0 ? -1 : i === connections.length - 1 ? 1 : 0) : 0}
+            reorderMode={reorderMode}
+            atStart={i === 0}
+            atEnd={i === connections.length - 1}
             onMove={move}
           />
         ))}
