@@ -3,8 +3,23 @@
 import { useState, useEffect, useRef } from "react";
 import { useDashboard } from "./DashboardProvider";
 import { Sparkline } from "./Sparkline";
-import type { ProviderStatusResult, GpuInfo, ProxmoxStatus, MaskedConnection } from "@/lib/types";
-import { X, Play, Loader2, CheckCircle2, XCircle, ExternalLink, Pencil } from "lucide-react";
+import type {
+  ProviderStatusResult,
+  GpuInfo,
+  ProxmoxStatus,
+  MaskedConnection,
+  ServiceEndpoint,
+} from "@/lib/types";
+import {
+  X,
+  Play,
+  Loader2,
+  CheckCircle2,
+  XCircle,
+  ExternalLink,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 import { Playground } from "./Playground";
 import { MemoryConstellation } from "./MemoryConstellation";
 import { HindsightActivity } from "./HindsightActivity";
@@ -47,6 +62,7 @@ export function DetailsDrawer({
     connection?.type ?? "",
   );
   const isHindsight = connection?.type === "hindsight";
+  const isServices = connection?.type === "services";
 
   useEffect(() => {
     setTestResult(null);
@@ -194,6 +210,11 @@ export function DetailsDrawer({
           {/* Hindsight bank stats (KPIs + composition + link types) */}
           {isHindsight && (
             <HindsightStatsPanel connectionId={connection.id} />
+          )}
+
+          {/* Services watchlist: endpoint table + manage form */}
+          {isServices && connection && (
+            <ServicesManager connection={connection} nodeStatus={nodeStatus} />
           )}
 
           {/* Proxmox host + guest table */}
@@ -373,6 +394,288 @@ export function DetailsDrawer({
 }
 
 /** Full Proxmox host summary + VM/LXC table for the Inspect drawer */
+const SERVICE_DOT: Record<string, string> = {
+  green: "bg-emerald",
+  yellow: "bg-amber",
+  red: "bg-rose",
+};
+
+/** Empty endpoint form draft */
+interface EndpointDraft {
+  id: string;
+  name: string;
+  protocol: "http" | "https";
+  host: string;
+  port: string;
+  path: string;
+  slowThresholdMs: string;
+}
+
+function emptyDraft(): EndpointDraft {
+  return {
+    id: `ep-${Date.now().toString(36)}`,
+    name: "",
+    protocol: "http",
+    host: "",
+    port: "",
+    path: "/",
+    slowThresholdMs: "500",
+  };
+}
+
+/** Services watchlist manager: live status table + add/edit/delete form */
+function ServicesManager({
+  connection,
+  nodeStatus,
+}: {
+  connection: MaskedConnection;
+  nodeStatus?: ProviderStatusResult;
+}) {
+  const { updateConnection, refresh, logActivity } = useDashboard();
+  const endpoints = connection.endpoints ?? [];
+  const results = nodeStatus?.services?.endpoints ?? [];
+  const [draft, setDraft] = useState<EndpointDraft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const save = async (next: ServiceEndpoint[]) => {
+    setSaving(true);
+    try {
+      await updateConnection(connection.id, { endpoints: next });
+      await refresh();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Failed to save");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const commitDraft = async () => {
+    if (!draft) return;
+    const port = parseInt(draft.port, 10);
+    if (!draft.name.trim() || !draft.host.trim() || Number.isNaN(port)) {
+      setFormError("Name, host, and a numeric port are required");
+      return;
+    }
+    setFormError(null);
+    const ep: ServiceEndpoint = {
+      id: draft.id,
+      name: draft.name.trim(),
+      protocol: draft.protocol,
+      host: draft.host.trim(),
+      port,
+      ...(draft.path.trim() && { path: draft.path.trim() }),
+      ...(draft.slowThresholdMs.trim() && {
+        slowThresholdMs: parseInt(draft.slowThresholdMs, 10) || 500,
+      }),
+    };
+    const exists = endpoints.some((e) => e.id === ep.id);
+    const next = exists
+      ? endpoints.map((e) => (e.id === ep.id ? ep : e))
+      : [...endpoints, ep];
+    await save(next);
+    setDraft(null);
+    logActivity({
+      category: "system",
+      connectionId: connection.id,
+      nodeLabel: connection.name,
+      message: `${exists ? "Updated" : "Added"} service endpoint ${ep.name}`,
+    });
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between">
+        <h3 className="text-xs font-medium text-gray-400 uppercase tracking-wider">
+          Watched Endpoints
+        </h3>
+        <button
+          onClick={() => {
+            setDraft(emptyDraft());
+            setFormError(null);
+          }}
+          className="px-2.5 py-1 rounded-md text-xs font-medium bg-cyan/10 text-cyan/90 hover:bg-cyan/20 transition-colors"
+        >
+          + Add Endpoint
+        </button>
+      </div>
+
+      {/* Endpoint table */}
+      <div className="rounded-lg border border-white/[0.06] overflow-hidden">
+        <table className="w-full text-[11px]">
+          <thead>
+            <tr className="bg-white/[0.03] text-gray-500">
+              <th className="text-left font-medium px-3 py-1.5">Service</th>
+              <th className="text-left font-medium px-3 py-1.5">URL</th>
+              <th className="text-left font-medium px-3 py-1.5">Status</th>
+              <th className="text-right font-medium px-3 py-1.5">Latency</th>
+              <th className="text-right font-medium px-3 py-1.5">HTTP</th>
+              <th className="px-3" />
+            </tr>
+          </thead>
+          <tbody>
+            {endpoints.length === 0 && (
+              <tr>
+                <td colSpan={6} className="px-3 py-3 text-center text-gray-600">
+                  No endpoints yet — add one to start watching.
+                </td>
+              </tr>
+            )}
+            {endpoints.map((ep) => {
+              const r = results.find((x) => x.id === ep.id);
+              const status = r?.status ?? "red";
+              return (
+                <tr key={ep.id} className="border-t border-white/[0.04]">
+                  <td className="px-3 py-1.5 text-gray-200">{ep.name}</td>
+                  <td className="px-3 py-1.5">
+                    <a
+                      href={`${ep.protocol}://${ep.host}:${ep.port}${ep.path ?? "/"}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="telemetry text-gray-400 hover:text-cyan transition-colors truncate block max-w-[220px]"
+                    >
+                      {ep.protocol}://{ep.host}:{ep.port}
+                      {ep.path ?? "/"}
+                    </a>
+                  </td>
+                  <td className="px-3 py-1.5">
+                    <span
+                      className={`inline-flex items-center gap-1 capitalize ${
+                        status === "green"
+                          ? "text-emerald"
+                          : status === "yellow"
+                            ? "text-amber"
+                            : "text-rose"
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${SERVICE_DOT[status]}`}
+                      />
+                      {status === "red" ? "down" : status}
+                    </span>
+                  </td>
+                  <td className="px-3 py-1.5 text-right telemetry text-gray-300">
+                    {r?.latencyMs != null ? `${r.latencyMs}ms` : "—"}
+                  </td>
+                  <td className="px-3 py-1.5 text-right telemetry text-gray-500">
+                    {r?.statusCode ?? "—"}
+                  </td>
+                  <td className="px-3 py-1.5 text-right whitespace-nowrap">
+                    <button
+                      onClick={() => {
+                        setDraft({
+                          id: ep.id,
+                          name: ep.name,
+                          protocol: ep.protocol,
+                          host: ep.host,
+                          port: String(ep.port),
+                          path: ep.path ?? "/",
+                          slowThresholdMs: String(ep.slowThresholdMs ?? 500),
+                        });
+                        setFormError(null);
+                      }}
+                      className="p-1 rounded text-gray-600 hover:text-gray-300 hover:bg-white/[0.06] transition-colors"
+                      title="Edit endpoint"
+                    >
+                      <Pencil size={11} />
+                    </button>
+                    <button
+                      onClick={async () => {
+                        await save(endpoints.filter((e) => e.id !== ep.id));
+                        logActivity({
+                          category: "system",
+                          connectionId: connection.id,
+                          nodeLabel: connection.name,
+                          message: `Removed service endpoint ${ep.name}`,
+                        });
+                      }}
+                      className="p-1 rounded text-gray-600 hover:text-rose hover:bg-rose/10 transition-colors"
+                      title="Delete endpoint"
+                    >
+                      <Trash2 size={11} />
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Add / edit form */}
+      {draft && (
+        <div className="surface-panel-elevated p-3 flex flex-col gap-2">
+          <span className="text-[10px] uppercase tracking-wider text-gray-500">
+            {endpoints.some((e) => e.id === draft.id) ? "Edit Endpoint" : "New Endpoint"}
+          </span>
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              value={draft.name}
+              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+              placeholder="Service name"
+              className="px-2.5 py-1.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-xs text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-cyan/40"
+            />
+            <div className="flex gap-2">
+              <select
+                value={draft.protocol}
+                onChange={(e) =>
+                  setDraft({ ...draft, protocol: e.target.value as "http" | "https" })
+                }
+                className="px-2 py-1.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-xs text-gray-200 focus:outline-none focus:border-cyan/40"
+              >
+                <option value="http">http</option>
+                <option value="https">https</option>
+              </select>
+              <input
+                value={draft.host}
+                onChange={(e) => setDraft({ ...draft, host: e.target.value })}
+                placeholder="Host / IP"
+                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-xs telemetry text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-cyan/40"
+              />
+              <input
+                value={draft.port}
+                onChange={(e) => setDraft({ ...draft, port: e.target.value })}
+                placeholder="Port"
+                inputMode="numeric"
+                className="w-16 px-2.5 py-1.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-xs telemetry text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-cyan/40"
+              />
+            </div>
+            <input
+              value={draft.path}
+              onChange={(e) => setDraft({ ...draft, path: e.target.value })}
+              placeholder="Health path (e.g. /health)"
+              className="px-2.5 py-1.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-xs telemetry text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-cyan/40"
+            />
+            <input
+              value={draft.slowThresholdMs}
+              onChange={(e) => setDraft({ ...draft, slowThresholdMs: e.target.value })}
+              placeholder="Slow threshold (ms)"
+              inputMode="numeric"
+              className="px-2.5 py-1.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-xs telemetry text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-cyan/40"
+            />
+          </div>
+          {formError && <span className="text-[10px] text-rose">{formError}</span>}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={commitDraft}
+              disabled={saving}
+              className="px-3 py-1.5 rounded-md text-xs font-medium bg-cyan/10 text-cyan/90 hover:bg-cyan/20 transition-colors disabled:opacity-40"
+            >
+              {saving ? "Saving…" : "Save Endpoint"}
+            </button>
+            <button
+              onClick={() => setDraft(null)}
+              className="px-3 py-1.5 rounded-md text-xs text-gray-500 hover:text-gray-300 hover:bg-white/[0.06] transition-colors"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ProxmoxDetailPanel({
   status,
   connection,

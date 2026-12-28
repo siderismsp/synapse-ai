@@ -12,6 +12,7 @@ export type ProviderType =
   | "hindsight"
   | "gpu-node"
   | "proxmox"
+  | "services"
   | "generic";
 
 export type ConnectionCategory =
@@ -40,6 +41,8 @@ export interface ConnectionConfig {
   position?: { x: number; y: number };
   /** Optional display-only label (e.g. Proxmox host memory type like "DDR4 ECC") */
   memoryType?: string | null;
+  /** Watchlist of HTTP(S) endpoints for "services" type connections */
+  endpoints?: ServiceEndpoint[];
   meta: {
     description?: string;
     [key: string]: unknown;
@@ -48,6 +51,35 @@ export interface ConnectionConfig {
 
 export interface ConnectionsFile {
   connections: ConnectionConfig[];
+}
+
+// --- Services watchlist (custom HTTP/HTTPS endpoint monitoring) ---
+
+export interface ServiceEndpoint {
+  id: string;
+  name: string;
+  protocol: "http" | "https";
+  host: string;
+  port: number;
+  /** Health check path, default "/" */
+  path?: string;
+  /** Latency above this (ms) marks the endpoint yellow, default 500 */
+  slowThresholdMs?: number;
+}
+
+export type ServiceEndpointStatus = "green" | "yellow" | "red";
+
+export interface ServiceEndpointResult {
+  id: string;
+  name: string;
+  status: ServiceEndpointStatus;
+  latencyMs: number | null;
+  statusCode: number | null;
+  checkedAt: string;
+}
+
+export interface ServicesStatus {
+  endpoints: ServiceEndpointResult[];
 }
 
 // --- Provider Status Results (returned by adapters) ---
@@ -163,6 +195,9 @@ export interface ProviderStatusResult {
   // Proxmox VE host fields
   proxmox?: ProxmoxStatus;
 
+  // Services watchlist fields
+  services?: ServicesStatus;
+
   // Generic fields
   httpStatus?: number;
   rawPayload?: unknown;
@@ -227,6 +262,8 @@ export interface ConnectionCreateRequest {
   connectsTo?: string[];
   /** Optional display-only label (e.g. Proxmox host memory type like "DDR4 ECC") */
   memoryType?: string | null;
+  /** Watchlist endpoints for "services" type connections */
+  endpoints?: ServiceEndpoint[];
   meta?: Record<string, unknown>;
 }
 

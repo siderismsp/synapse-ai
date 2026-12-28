@@ -3,13 +3,17 @@
 import { useDashboard } from "./DashboardProvider";
 import { Sparkline } from "./Sparkline";
 import { MemoryConstellation } from "./MemoryConstellation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   useHindsightStats,
   CompositionBar,
   HindsightCardKpis,
 } from "./HindsightStats";
-import type { MaskedConnection, ProviderStatusResult } from "@/lib/types";
+import type {
+  MaskedConnection,
+  ProviderStatusResult,
+  ServiceEndpoint,
+} from "@/lib/types";
 import {
   Cpu,
   Cloud,
@@ -23,8 +27,10 @@ import {
   Pencil,
   Copy,
   Check,
+  X,
   Play,
   Server,
+  LayoutList,
   ChevronLeft,
   ChevronRight,
   CheckCheck,
@@ -38,6 +44,7 @@ const CATEGORY_ICONS: Record<string, React.ReactNode> = {
   memory: <Database size={16} />,
   gpu: <Monitor size={16} />,
   server: <Server size={16} />,
+  services: <LayoutList size={16} />,
   generic: <Globe size={16} />,
 };
 
@@ -48,6 +55,7 @@ const CATEGORY_COLORS: Record<string, string> = {
   memory: "text-indigo",
   gpu: "text-emerald",
   server: "text-amber",
+  services: "text-[#38BDF8]",
   generic: "text-gray-400",
 };
 
@@ -58,6 +66,7 @@ const CATEGORY_BADGE_BG: Record<string, string> = {
   memory: "bg-indigo/10 text-indigo/80 border-indigo/20",
   gpu: "bg-emerald/10 text-emerald/80 border-emerald/20",
   server: "bg-amber/10 text-amber/80 border-amber/20",
+  services: "bg-[#38BDF8]/10 text-[#38BDF8]/80 border-[#38BDF8]/20",
   generic: "bg-gray-500/10 text-gray-400 border-gray-500/20",
 };
 
@@ -65,6 +74,18 @@ const STATUS_DOT: Record<string, string> = {
   online: "bg-emerald",
   degraded: "bg-amber",
   offline: "bg-rose",
+};
+
+const SERVICE_STATUS_DOT: Record<string, string> = {
+  green: "bg-emerald",
+  yellow: "bg-amber",
+  red: "bg-rose",
+};
+
+const SERVICE_STATUS_COLOR: Record<string, string> = {
+  green: "#34D399",
+  yellow: "#FBBF24",
+  red: "#FB7185",
 };
 
 function formatBytes(bytes: number): string {
@@ -596,6 +617,216 @@ function ProxmoxCompactPanel({
   );
 }
 
+/** Tiny inline latency sparkline for one watchlist endpoint (last 20 samples) */
+function MiniEndpointSpark({ data, color }: { data: number[]; color: string }) {
+  if (data.length < 2) {
+    return <span className="w-10" />;
+  }
+  return (
+    <span className="w-10 shrink-0" title={`${data.length} samples`}>
+      <Sparkline data={data} color={color} height={14} />
+    </span>
+  );
+}
+
+/** Inline quick-edit row for a single endpoint (host / port / name) */
+function EndpointQuickEdit({
+  ep,
+  onSave,
+  onCancel,
+}: {
+  ep: ServiceEndpoint;
+  onSave: (patch: Partial<ServiceEndpoint>) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(ep.name);
+  const [host, setHost] = useState(ep.host);
+  const [port, setPort] = useState(String(ep.port));
+  const [busy, setBusy] = useState(false);
+
+  return (
+    <div
+      className="flex items-center gap-1 px-1.5 py-1 rounded-md bg-white/[0.04] border border-white/[0.08]"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <input
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        className="w-16 min-w-0 px-1 py-0.5 rounded bg-white/[0.05] border border-white/[0.08] text-[10px] text-gray-200 focus:outline-none focus:border-cyan/40"
+        title="Service name"
+      />
+      <input
+        value={host}
+        onChange={(e) => setHost(e.target.value)}
+        className="flex-1 min-w-0 px-1 py-0.5 rounded bg-white/[0.05] border border-white/[0.08] text-[10px] telemetry text-gray-200 focus:outline-none focus:border-cyan/40"
+        title="Host / IP"
+      />
+      <input
+        value={port}
+        onChange={(e) => setPort(e.target.value)}
+        inputMode="numeric"
+        className="w-12 min-w-0 px-1 py-0.5 rounded bg-white/[0.05] border border-white/[0.08] text-[10px] telemetry text-gray-200 focus:outline-none focus:border-cyan/40"
+        title="Port"
+      />
+      <button
+        onClick={async () => {
+          const parsedPort = parseInt(port, 10);
+          if (!host.trim() || Number.isNaN(parsedPort)) return;
+          setBusy(true);
+          try {
+            await onSave({ name: name.trim() || ep.name, host: host.trim(), port: parsedPort });
+          } finally {
+            setBusy(false);
+          }
+        }}
+        disabled={busy}
+        className="p-1 rounded text-emerald hover:bg-emerald/10 transition-colors disabled:opacity-40"
+        title="Save"
+      >
+        <Check size={11} />
+      </button>
+      <button
+        onClick={onCancel}
+        className="p-1 rounded text-gray-500 hover:bg-white/[0.06] transition-colors"
+        title="Cancel"
+      >
+        <X size={11} />
+      </button>
+    </div>
+  );
+}
+
+function ServicesCompactPanel({
+  connection,
+  nodeStatus,
+}: {
+  connection: MaskedConnection;
+  nodeStatus?: ProviderStatusResult;
+}) {
+  const { updateConnection, refresh, logActivity } = useDashboard();
+  const [editingId, setEditingId] = useState<string | null>(null);
+  // Rolling per-endpoint latency history (last 20 samples), client-side only
+  const [history, setHistory] = useState<Record<string, number[]>>({});
+  const lastCheckedRef = useRef<string | null>(null);
+  const results = nodeStatus?.services?.endpoints ?? [];
+  const configured = connection.endpoints ?? [];
+  const upCount = results.filter((r) => r.status !== "red").length;
+
+  useEffect(() => {
+    const checkedAt = nodeStatus?.services?.endpoints?.[0]?.checkedAt;
+    if (!checkedAt || lastCheckedRef.current === checkedAt) return;
+    lastCheckedRef.current = checkedAt;
+    setHistory((prev) => {
+      const next = { ...prev };
+      for (const r of nodeStatus?.services?.endpoints ?? []) {
+        const arr = [...(next[r.id] ?? [])];
+        if (r.latencyMs != null) arr.push(r.latencyMs);
+        else arr.push(Number.NaN); // DOWN marker keeps the window aligned
+        if (arr.length > 20) arr.splice(0, arr.length - 20);
+        next[r.id] = arr;
+      }
+      return next;
+    });
+  }, [nodeStatus]);
+
+  const endpointHistory = history;
+
+  const saveEndpoints = async (next: ServiceEndpoint[]) => {
+    await updateConnection(connection.id, { endpoints: next });
+    await refresh();
+  };
+
+  const saveQuickEdit = async (epId: string, patch: Partial<ServiceEndpoint>) => {
+    const next = configured.map((ep) => (ep.id === epId ? { ...ep, ...patch } : ep));
+    await saveEndpoints(next);
+    logActivity({
+      category: "system",
+      connectionId: connection.id,
+      nodeLabel: connection.name,
+      message: `Updated endpoint ${patch.name ?? epId}`,
+    });
+    setEditingId(null);
+  };
+
+  if (configured.length === 0) {
+    return (
+      <div className="text-xs text-gray-600">
+        No endpoints yet — open Inspect to add services to watch.
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-1 max-h-[140px] overflow-y-auto custom-scroll -mr-1 pr-1">
+      {configured.map((ep) => {
+        const result = results.find((r) => r.id === ep.id);
+        const status = result?.status ?? "red";
+        const rawHistory = endpointHistory[ep.id] ?? [];
+        const history = rawHistory.filter((v) => !Number.isNaN(v));
+        const latencyText =
+          result == null ? "…" : result.latencyMs == null ? "DOWN" : `${result.latencyMs}ms`;
+        const upSamples = rawHistory.filter((v) => !Number.isNaN(v)).length;
+        const tooltip = result
+          ? `${result.statusCode != null ? `HTTP ${result.statusCode}` : "unreachable"}${
+              rawHistory.length > 0 ? ` · ${upSamples}/${rawHistory.length} up` : ""
+            }`
+          : "waiting for first check";
+        return (
+          <div key={ep.id} className="flex flex-col gap-1">
+            {editingId === ep.id ? (
+              <EndpointQuickEdit
+                ep={ep}
+                onSave={(patch) => saveQuickEdit(ep.id, patch)}
+                onCancel={() => setEditingId(null)}
+              />
+            ) : (
+              <a
+                href={`${ep.protocol}://${ep.host}:${ep.port}${ep.path ?? "/"}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group/row flex items-center gap-1.5 px-1.5 py-1 rounded-md hover:bg-white/[0.04] transition-colors"
+                title={tooltip}
+              >
+                <Circle
+                  size={6}
+                  className={`${SERVICE_STATUS_DOT[status]} shrink-0 ${status === "red" ? "" : "led-pulse"}`}
+                  fill="currentColor"
+                />
+                <span className="text-[11px] text-gray-200 truncate max-w-[90px]">
+                  {ep.name}
+                </span>
+                <span className="telemetry text-[9px] text-gray-600 truncate flex-1">
+                  {ep.host}:{ep.port}
+                </span>
+                <MiniEndpointSpark data={history} color={SERVICE_STATUS_COLOR[status]} />
+                <span className="telemetry text-[9px] text-gray-500 w-10 text-right shrink-0">
+                  {latencyText}
+                </span>
+                <button
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setEditingId(ep.id);
+                  }}
+                  className="p-0.5 rounded text-gray-700 hover:text-gray-300 hover:bg-white/[0.06] opacity-0 group-hover/row:opacity-100 transition-all shrink-0"
+                  title="Quick edit endpoint"
+                >
+                  <Pencil size={9} />
+                </button>
+              </a>
+            )}
+          </div>
+        );
+      })}
+      {results.length > 0 && (
+        <span className="text-[9px] text-gray-700 mt-0.5">
+          {upCount}/{configured.length} up
+        </span>
+      )}
+    </div>
+  );
+}
+
 function TelemetryBlock({
   connection,
   nodeStatus,
@@ -627,6 +858,11 @@ function TelemetryBlock({
   // Proxmox VE host card: CPU sparkline + memory bar + guest summary
   if (connection.type === "proxmox") {
     return <ProxmoxCompactPanel nodeStatus={nodeStatus} connection={connection} />;
+  }
+
+  // Services watchlist: per-endpoint status rows
+  if (connection.type === "services") {
+    return <ServicesCompactPanel connection={connection} nodeStatus={nodeStatus} />;
   }
 
   // Local LLM cards (local-engine template)

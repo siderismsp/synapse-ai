@@ -75,6 +75,12 @@ const PROVIDER_PRESETS: {
     defaultUrl: "https://192.168.188.188:8006",
   },
   {
+    type: "services",
+    label: "Services Watchlist",
+    category: "generic",
+    defaultUrl: "",
+  },
+  {
     type: "generic",
     label: "Generic HTTP",
     category: "generic",
@@ -90,6 +96,7 @@ const TYPE_BADGE: Record<ProviderType, string> = {
   hindsight: "text-indigo border-indigo/30 bg-indigo/10",
   "gpu-node": "text-emerald border-emerald/30 bg-emerald/10",
   proxmox: "text-amber border-amber/30 bg-amber/10",
+  services: "text-[#38BDF8] border-[#38BDF8]/30 bg-[#38BDF8]/10",
   generic: "text-gray-400 border-white/10 bg-white/[0.04]",
 };
 
@@ -222,6 +229,7 @@ export function SetupWorkspace({ onExit, onEdit }: SetupWorkspaceProps) {
           baseUrl: conn.baseUrl,
           apiKeyRef: conn.apiKeyRef ?? null,
           category: conn.category,
+          ...(conn.type === "services" && { endpoints: conn.endpoints ?? [] }),
         }),
       });
       const result: TestConnectionResponse = await res.json();

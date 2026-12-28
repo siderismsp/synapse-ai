@@ -44,6 +44,8 @@ export function useActivityFeed(): ActivityFeed {
   // Proxmox guest state (running/stopped transitions) + host CPU throttle
   const pveGuestStateRef = useRef<Map<string, string> | null>(null);
   const pveCpuSpikeRef = useRef(0);
+  // Services watchlist: per-endpoint up/down transitions
+  const svcEndpointStateRef = useRef<Map<string, string> | null>(null);
 
   // Map connection id → display name for local-action events
   const nameByIdRef = useRef<Map<string, string>>(new Map());
@@ -155,6 +157,35 @@ export function useActivityFeed(): ActivityFeed {
         });
       }
     }
+  }, [status, logActivity]);
+
+  // --- Services watchlist endpoint transitions ---
+  useEffect(() => {
+    if (!status || !Array.isArray(status.nodes)) return;
+    const next = svcEndpointStateRef.current ?? new Map<string, string>();
+    for (const node of status.nodes) {
+      const svc = node.services;
+      if (!svc) continue;
+      const name = nameByIdRef.current.get(node.connectionId) ?? node.connectionId;
+      for (const ep of svc.endpoints) {
+        const key = `${node.connectionId}:${ep.id}`;
+        const before = next.get(key);
+        const wasUp = before === "green" || before === "yellow";
+        const isUp = ep.status === "green" || ep.status === "yellow";
+        if (before && wasUp !== isUp) {
+          logActivity({
+            category: "health",
+            connectionId: node.connectionId,
+            nodeLabel: name,
+            message: isUp
+              ? `Service ${ep.name} back up`
+              : `Service ${ep.name} down`,
+          });
+        }
+        next.set(key, ep.status);
+      }
+    }
+    svcEndpointStateRef.current = next;
   }, [status, logActivity]);
 
   const emit = (event: EmitActivity) => {

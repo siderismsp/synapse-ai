@@ -22,6 +22,7 @@ const PROVIDER_TYPES: ProviderType[] = [
   "hindsight",
   "gpu-node",
   "proxmox",
+  "services",
   "generic",
 ];
 
@@ -35,6 +36,12 @@ function summarize(result: ProviderStatusResult): string {
   }
   if (typeof result.totalModelsInstalled === "number") {
     parts.push(`${result.totalModelsInstalled} installed`);
+  }
+  if (result.services) {
+    const up = result.services.endpoints.filter((e) => e.status !== "red").length;
+    parts.push(
+      `${up}/${result.services.endpoints.length} endpoints up`,
+    );
   }
   if (result.gpus) {
     parts.push(`${result.gpus.length} GPU${result.gpus.length === 1 ? "" : "s"}`);
@@ -80,25 +87,24 @@ export async function POST(
         error: `Unknown or missing provider type: ${body.type ?? "(none)"}`,
       });
     }
-    if (!body.baseUrl) {
+    if (!body.baseUrl && body.type !== "services") {
       return NextResponse.json({
         ok: false,
         latencyMs: 0,
         error: "baseUrl is required",
       });
     }
-
-    // Build a temporary in-memory connection (never persisted)
     const probe: ConnectionConfig = {
       id: "__test__",
       name: body.name || "Test",
       type: body.type,
-      baseUrl: String(body.baseUrl),
+      baseUrl: String(body.baseUrl ?? ""),
       apiKeyRef: body.apiKeyRef ?? null,
       enabled: true,
       category: body.category ?? "generic",
       webUiUrl: null,
       connectsTo: [],
+      ...(Array.isArray(body.endpoints) && { endpoints: body.endpoints }),
       meta: {},
     };
 

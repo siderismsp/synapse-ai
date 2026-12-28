@@ -60,6 +60,12 @@ const PROVIDER_PRESETS: {
     defaultUrl: "https://192.168.188.188:8006",
   },
   {
+    type: "services",
+    label: "Services Watchlist",
+    category: "generic",
+    defaultUrl: "",
+  },
+  {
     type: "generic",
     label: "Generic HTTP",
     category: "generic",

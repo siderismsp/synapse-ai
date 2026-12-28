@@ -6,6 +6,7 @@ import { hermesAdapter } from "./hermes";
 import { hindsightAdapter } from "./hindsight";
 import { gpuNodeAdapter } from "./gpu-node";
 import { proxmoxAdapter } from "./proxmox";
+import { servicesAdapter } from "./services";
 import { genericAdapter } from "./generic";
 
 const adapters: Record<ProviderType, ProviderAdapter> = {
@@ -16,6 +17,7 @@ const adapters: Record<ProviderType, ProviderAdapter> = {
   hindsight: hindsightAdapter,
   "gpu-node": gpuNodeAdapter,
   proxmox: proxmoxAdapter,
+  services: servicesAdapter,
   generic: genericAdapter,
 };
 

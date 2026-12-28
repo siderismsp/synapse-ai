@@ -32,8 +32,8 @@ export async function POST(
   try {
     const body: ConnectionCreateRequest = await req.json();
 
-    // Validate required fields
-    if (!body.name || !body.type || !body.baseUrl) {
+    // Validate required fields (services watchlists are endpoint-driven)
+    if (!body.name || !body.type || (!body.baseUrl && body.type !== "services")) {
       return NextResponse.json(
         { error: "Missing required fields: name, type, baseUrl" },
         { status: 400 },
@@ -70,6 +70,7 @@ export async function POST(
       webUiUrl: body.webUiUrl ?? null,
       connectsTo: body.connectsTo ?? [],
       ...(typeof body.memoryType === "string" && { memoryType: body.memoryType }),
+      ...(Array.isArray(body.endpoints) && { endpoints: body.endpoints }),
       meta: body.meta ?? {},
     };
 

@@ -39,6 +39,7 @@ export async function PATCH(
       ...(body.webUiUrl !== undefined && { webUiUrl: body.webUiUrl }),
       ...(body.connectsTo !== undefined && { connectsTo: body.connectsTo }),
       ...(body.memoryType !== undefined && { memoryType: body.memoryType }),
+      ...(Array.isArray(body.endpoints) && { endpoints: body.endpoints }),
       ...(body.meta !== undefined && { meta: { ...existing.meta, ...body.meta } }),
     };
 
