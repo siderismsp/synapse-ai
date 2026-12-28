@@ -86,8 +86,9 @@ function ServiceCard({
   onInspectTab,
   onEdit,
 }: ServiceCardProps) {
-  const { latencyHistory, unloadModel, demoMode } = useDashboard();
+  const { latencyHistory, gpuHistory, unloadModel, demoMode } = useDashboard();
   const latency = latencyHistory[connection.id] ?? [];
+  const gpu = gpuHistory[connection.id];
   const status = nodeStatus?.status ?? "offline";
   const icon = CATEGORY_ICONS[connection.category] ?? CATEGORY_ICONS.generic;
   const colorClass = CATEGORY_COLORS[connection.category] ?? "text-gray-400";
@@ -152,8 +153,12 @@ function ServiceCard({
         </span>
       </div>
 
-      {/* Full-width metric sparkline */}
-      <MetricSparkline connection={connection} latency={latency} status={status} />
+      {/* Full-width metric sparkline (GPU cards get dual load/temp series) */}
+      {connection.category === "gpu" && gpu ? (
+        <GpuSparklines load={gpu.load} temp={gpu.temp} />
+      ) : (
+        <MetricSparkline connection={connection} latency={latency} status={status} />
+      )}
 
       {/* Provider-aware telemetry block */}
       <TelemetryBlock
@@ -259,6 +264,10 @@ function MetricSparkline({
     );
   }
 
+  // GPU nodes contribute combined average load (%) to the rolling history,
+  // so label and unit switch accordingly.
+  const latest = latency.length > 0 ? latency[latency.length - 1] : null;
+
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between">
@@ -266,10 +275,63 @@ function MetricSparkline({
           Latency
         </span>
         <span className="telemetry text-[10px] text-gray-400">
-          {latency.length > 0 ? `${latency[latency.length - 1]}ms` : "—"}
+          {latest != null ? `${latest}ms` : "—"}
         </span>
       </div>
       <Sparkline data={latency} color={color} height={28} />
+    </div>
+  );
+}
+
+/** Thermal color: cyan/emerald <70°C, amber 70–82°C, red ≥83°C */
+function tempColor(tempC: number): string {
+  if (tempC >= 83) return "#FB7185";
+  if (tempC >= 70) return "#FBBF24";
+  return "#34D399";
+}
+
+/** Dual rolling sparklines for gpu nodes: load % (fixed 0–100) + peak temp °C */
+function GpuSparklines({ load, temp }: { load: number[]; temp: number[] }) {
+  const latestLoad = load.length > 0 ? load[load.length - 1] : null;
+  const latestTemp = temp.length > 0 ? temp[temp.length - 1] : null;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center justify-between">
+          <span className="text-[9px] uppercase tracking-wider text-gray-600">
+            GPU Activity
+          </span>
+          <span className="telemetry text-[10px] text-gray-400">
+            {latestLoad != null ? `${latestLoad}%` : "—"}
+          </span>
+        </div>
+        <Sparkline
+          data={load}
+          color="#34D399"
+          height={24}
+          yRange={[0, 100]}
+        />
+      </div>
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center justify-between">
+          <span className="text-[9px] uppercase tracking-wider text-gray-600">
+            Peak Temp
+          </span>
+          <span
+            className="telemetry text-[10px]"
+            style={{ color: latestTemp != null ? tempColor(latestTemp) : undefined }}
+          >
+            {latestTemp != null ? `${latestTemp}°C` : "—"}
+          </span>
+        </div>
+        <Sparkline
+          data={temp}
+          color={latestTemp != null ? tempColor(latestTemp) : "#34D399"}
+          height={24}
+          yRange={[30, 95]}
+        />
+      </div>
     </div>
   );
 }

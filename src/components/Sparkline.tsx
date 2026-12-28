@@ -8,6 +8,9 @@ interface SparklineProps {
   color?: string;
   /** Rendered height in px (width always spans the container) */
   height?: number;
+  /** Optional fixed Y-axis range (e.g. [0, 100] for utilization %).
+   *  When omitted the axis auto-pads around the data. */
+  yRange?: [number, number];
 }
 
 /**
@@ -16,7 +19,12 @@ interface SparklineProps {
  * crisp (non-scaling-stroke). With fewer than 2 samples a faint flat baseline
  * is drawn so the block never collapses.
  */
-export function Sparkline({ data, color = "#22D3EE", height = 32 }: SparklineProps) {
+export function Sparkline({
+  data,
+  color = "#22D3EE",
+  height = 32,
+  yRange,
+}: SparklineProps) {
   const width = 300; // logical units; stretched to container width
   const gradientId = useId();
 
@@ -27,11 +35,20 @@ export function Sparkline({ data, color = "#22D3EE", height = 32 }: SparklinePro
     const dataMax = Math.max(...data);
     const dataRange = dataMax - dataMin;
 
-    // Add 15% padding to Y-axis so flat/2-point series don't spike to edges.
-    // When range is 0 (flat line), center it vertically.
-    const pad = dataRange === 0 ? Math.max(dataMax * 0.1, 2) : dataRange * 0.15;
-    const min = dataMin - pad;
-    const max = dataMax + pad;
+    let min: number;
+    let max: number;
+    if (yRange) {
+      [min, max] = yRange;
+    } else if (dataRange === 0) {
+      // Flat series (constant 2ms or 0%): explicit ±1 window so the line
+      // renders visibly instead of collapsing or producing NaN.
+      min = dataMin - 1;
+      max = dataMax + 1;
+    } else {
+      const pad = dataRange * 0.15;
+      min = dataMin - pad;
+      max = dataMax + pad;
+    }
     const range = max - min || 1;
 
     const stepX = width / (data.length - 1);
@@ -78,9 +95,18 @@ export function Sparkline({ data, color = "#22D3EE", height = 32 }: SparklinePro
   const dataMin = Math.min(...data);
   const dataMax = Math.max(...data);
   const dataRange = dataMax - dataMin;
-  const pad = dataRange === 0 ? Math.max(dataMax * 0.1, 2) : dataRange * 0.15;
-  const min = dataMin - pad;
-  const max = dataMax + pad;
+  let min: number;
+  let max: number;
+  if (yRange) {
+    [min, max] = yRange;
+  } else if (dataRange === 0) {
+    min = dataMin - 1;
+    max = dataMax + 1;
+  } else {
+    const pad = dataRange * 0.15;
+    min = dataMin - pad;
+    max = dataMax + pad;
+  }
   const range = max - min || 1;
   const lastVal = data[data.length - 1];
   const dotY = height - ((lastVal - min) / range) * (height - 4) - 2;

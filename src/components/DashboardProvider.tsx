@@ -16,9 +16,76 @@ import type {
 import { generateDemoStatus, generateDemoInferenceResult, DEMO_LATENCY_SEEDS, DEMO_CONNECTIONS } from "@/lib/demo-data";
 
 const POLL_INTERVAL_MS = 10_000;
+/** Rolling per-node metric history cap (sparklines) */
+const HISTORY_CAP = 30;
+const HISTORY_STORAGE_KEY = "synapse-metric-history";
 
 export interface LatencyHistory {
   [connectionId: string]: number[];
+}
+
+/** Secondary rolling series for gpu nodes (load % + peak temp °C) */
+export interface GpuMetricHistory {
+  [connectionId: string]: { load: number[]; temp: number[] };
+}
+
+const GPU_HISTORY_STORAGE_KEY = "synapse-gpu-metric-history";
+
+/** Load persisted GPU metric history from sessionStorage (refresh-safe) */
+function loadGpuHistory(): GpuMetricHistory {
+  try {
+    const raw = sessionStorage.getItem(GPU_HISTORY_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as GpuMetricHistory;
+    const clean: GpuMetricHistory = {};
+    for (const [id, series] of Object.entries(parsed)) {
+      const load = Array.isArray(series?.load)
+        ? series.load.filter((v) => typeof v === "number").slice(-HISTORY_CAP)
+        : [];
+      const temp = Array.isArray(series?.temp)
+        ? series.temp.filter((v) => typeof v === "number").slice(-HISTORY_CAP)
+        : [];
+      if (load.length > 0 || temp.length > 0) clean[id] = { load, temp };
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+function persistGpuHistory(history: GpuMetricHistory): void {
+  try {
+    sessionStorage.setItem(GPU_HISTORY_STORAGE_KEY, JSON.stringify(history));
+  } catch {
+    // non-critical (private mode / quota)
+  }
+}
+
+/** Load persisted rolling history from sessionStorage (refresh-safe) */
+function loadHistory(): LatencyHistory {
+  try {
+    const raw = sessionStorage.getItem(HISTORY_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as LatencyHistory;
+    // Defensive shape check
+    const clean: LatencyHistory = {};
+    for (const [id, values] of Object.entries(parsed)) {
+      if (Array.isArray(values)) {
+        clean[id] = values.filter((v) => typeof v === "number").slice(-HISTORY_CAP);
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+function persistHistory(history: LatencyHistory): void {
+  try {
+    sessionStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history));
+  } catch {
+    // non-critical (private mode / quota)
+  }
 }
 
 export type ActivityCategory = "health" | "memory" | "system";
@@ -38,6 +105,7 @@ interface DashboardContextValue {
   status: StatusResponse | null;
   connections: MaskedConnection[];
   latencyHistory: LatencyHistory;
+  gpuHistory: GpuMetricHistory;
   activity: ActivityEvent[];
   logActivity: (event: Omit<ActivityEvent, "id" | "timestamp">) => void;
   clearActivity: () => void;
@@ -87,7 +155,12 @@ export function useDashboard(): DashboardContextValue {
 export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<StatusResponse | null>(null);
   const [connections, setConnections] = useState<MaskedConnection[]>([]);
-  const [latencyHistory, setLatencyHistory] = useState<LatencyHistory>({});
+  const [latencyHistory, setLatencyHistory] = useState<LatencyHistory>(() =>
+    loadHistory(),
+  );
+  const [gpuHistory, setGpuHistory] = useState<GpuMetricHistory>(() =>
+    loadGpuHistory(),
+  );
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const activityIdRef = useRef(0);
   const [demoMode, setDemoMode] = useState(false);
@@ -114,15 +187,56 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  /**
+   * Append one rolling sample per node on every poll. GPU nodes contribute
+   * their combined average load (%); everything else contributes latencyMs.
+   * History is append-only (never replaced by fresh node payloads) and
+   * persisted to sessionStorage so refreshes keep the graphs.
+   */
   const pushLatency = useCallback((nodes: ProviderStatusResult[]) => {
     setLatencyHistory((prev) => {
-      const next = { ...prev };
+      const next: LatencyHistory = { ...prev };
       for (const node of nodes) {
-        const history = next[node.connectionId] ?? [];
-        history.push(Math.round(node.latencyMs));
-        if (history.length > 20) history.shift();
+        let value: number;
+        if (node.gpus && node.gpus.length > 0) {
+          const avg =
+            node.gpus.reduce((sum, g) => sum + g.utilizationPct, 0) /
+            node.gpus.length;
+          value = Math.round(avg);
+        } else {
+          value = Math.round(node.latencyMs);
+        }
+        const history = [...(next[node.connectionId] ?? []), value];
+        if (history.length > HISTORY_CAP) history.splice(0, history.length - HISTORY_CAP);
         next[node.connectionId] = history;
       }
+      persistHistory(next);
+      return next;
+    });
+
+    // Dual GPU buffers: average load % + peak temp °C, appended every poll
+    setGpuHistory((prev) => {
+      let changed = false;
+      const next: GpuMetricHistory = { ...prev };
+      for (const node of nodes) {
+        if (!node.gpus || node.gpus.length === 0) continue;
+        const load = Math.round(
+          node.gpus.reduce((sum, g) => sum + g.utilizationPct, 0) /
+            node.gpus.length,
+        );
+        const temp = Math.round(
+          Math.max(...node.gpus.map((g) => g.tempC)),
+        );
+        const series = next[node.connectionId] ?? { load: [], temp: [] };
+        const loadArr = [...series.load, load];
+        const tempArr = [...series.temp, temp];
+        if (loadArr.length > HISTORY_CAP) loadArr.splice(0, loadArr.length - HISTORY_CAP);
+        if (tempArr.length > HISTORY_CAP) tempArr.splice(0, tempArr.length - HISTORY_CAP);
+        next[node.connectionId] = { load: loadArr, temp: tempArr };
+        changed = true;
+      }
+      if (!changed) return prev;
+      persistGpuHistory(next);
       return next;
     });
   }, []);
@@ -151,6 +265,69 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     string,
     { status: string; models: Set<string>; latency: number[] }
   > | null>(null);
+  // GPU state tracking (idle/active transitions + temp thresholds)
+  const gpuStateRef = useRef<{ active: boolean; tempBand: number } | null>(null);
+  // One-time initial-load summary flag
+  const seededSummaryRef = useRef(false);
+
+  /** Log GPU load idle↔active transitions and temperature band crossings */
+  const trackGpuActivity = useCallback(
+    (nodes: ProviderStatusResult[]) => {
+      let totalLoad = 0;
+      let gpuCount = 0;
+      let peakTemp = 0;
+      let label: string | null = null;
+      for (const node of nodes) {
+        if (!node.gpus || node.gpus.length === 0) continue;
+        label = label ?? null;
+        for (const gpu of node.gpus) {
+          totalLoad += gpu.utilizationPct;
+          peakTemp = Math.max(peakTemp, gpu.tempC);
+          gpuCount++;
+        }
+      }
+      if (gpuCount === 0) return;
+      const avgLoad = totalLoad / gpuCount;
+
+      const prev = gpuStateRef.current;
+      if (!prev) {
+        gpuStateRef.current = {
+          active: avgLoad > 25,
+          tempBand: peakTemp >= 85 ? 2 : peakTemp >= 75 ? 1 : 0,
+        };
+        return;
+      }
+
+      const isActive = avgLoad > 25;
+      if (!prev.active && isActive) {
+        logActivity({
+          category: "health",
+          connectionId: null,
+          nodeLabel: "GPU",
+          message: `GPU active — ${Math.round(avgLoad)}% avg load`,
+        });
+      } else if (prev.active && !isActive && avgLoad < 10) {
+        logActivity({
+          category: "health",
+          connectionId: null,
+          nodeLabel: "GPU",
+          message: `GPU idle — ${Math.round(avgLoad)}% avg load`,
+        });
+      }
+
+      const band = peakTemp >= 85 ? 2 : peakTemp >= 75 ? 1 : 0;
+      if (band > prev.tempBand) {
+        logActivity({
+          category: "health",
+          connectionId: null,
+          nodeLabel: "GPU",
+          message: `Peak GPU temp ${peakTemp}°C (${band === 2 ? "≥85" : "≥75"}°C)`,
+        });
+      }
+      gpuStateRef.current = { active: isActive, tempBand: band };
+    },
+    [logActivity],
+  );
 
   const diffStatusForActivity = useCallback(
     (nodes: ProviderStatusResult[]) => {
@@ -160,11 +337,27 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         { status: string; models: Set<string>; latency: number[] }
       >();
 
+      let onlineCount = 0;
+      let modelCount = 0;
       for (const node of nodes) {
+        if (node.status === "online") onlineCount++;
+        modelCount += (node.loadedModels ?? []).length;
         snapshot.set(node.connectionId, {
           status: node.status,
           models: new Set((node.loadedModels ?? []).map((m) => m.id)),
           latency: [],
+        });
+      }
+
+      // Initial-load summary: one concise System event so the feed is
+      // populated immediately instead of staying empty until a diff occurs.
+      if (!prev && !seededSummaryRef.current && nodes.length > 0) {
+        seededSummaryRef.current = true;
+        logActivity({
+          category: "system",
+          connectionId: null,
+          nodeLabel: "Stack",
+          message: `${onlineCount}/${nodes.length} nodes online · ${modelCount} model${modelCount === 1 ? "" : "s"} loaded`,
         });
       }
 
@@ -229,8 +422,9 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       }
 
       prevSnapshotRef.current = snapshot;
+      trackGpuActivity(nodes);
     },
-    [logActivity],
+    [logActivity, trackGpuActivity],
   );
 
   const fetchStatus = useCallback(async () => {
@@ -238,6 +432,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       const demo = generateDemoStatus();
       setStatus(demo);
       pushLatency(demo.nodes);
+      diffStatusForActivity(demo.nodes);
       setLastUpdated(new Date().toISOString());
       return;
     }
@@ -325,6 +520,10 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     } else {
       // Restore real connections when demo mode is disabled
       fetchConnections();
+      // Reset diff baselines so the real stack re-seeds its summary event
+      prevSnapshotRef.current = null;
+      gpuStateRef.current = null;
+      seededSummaryRef.current = false;
     }
     fetchStatus();
   }, [demoMode, fetchStatus, fetchConnections]);
@@ -415,6 +614,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         status,
         connections,
         latencyHistory,
+        gpuHistory,
         activity,
         logActivity,
         clearActivity,

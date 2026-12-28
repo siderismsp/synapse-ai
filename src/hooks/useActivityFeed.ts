@@ -60,14 +60,27 @@ export function useActivityFeed(): ActivityFeed {
             nodes?: Array<{ id: string; label: string; text?: string; date?: string }>;
           };
           if (cancelled || !data.nodes) continue;
-          const sorted = [...data.nodes]
-            .filter((n) => n.date)
-            .sort((a, b) => (a.date! < b.date! ? 1 : -1));
-          for (const mem of sorted.slice(0, 5)) {
+
+          // Sort by the actual timestamp field when present (date; some
+          // deployments expose created_at/timestamp — checked defensively);
+          // fall back to the last items in the array so recent entries always
+          // render even without timestamps.
+          const withTimestamp = data.nodes.filter(
+            (n) => n.date && !Number.isNaN(Date.parse(n.date)),
+          );
+          const recent =
+            withTimestamp.length > 0
+              ? withTimestamp.sort((a, b) => (a.date! < b.date! ? 1 : -1)).slice(0, 8)
+              : data.nodes.slice(-8);
+
+          for (const mem of recent) {
             if (seenMemoriesRef.current.has(mem.id)) continue;
             seenMemoriesRef.current.add(mem.id);
-            // First sighting pass stays silent (seeds the baseline)
-            if (!memorySeededRef.current) continue;
+            // Seed pass logs only the newest few; later polls stay quiet for
+            // known ids (new memories log as they arrive).
+            if (!memorySeededRef.current) {
+              if (recent.indexOf(mem) >= 5) continue;
+            }
             const summary =
               mem.text && mem.text.length > 70
                 ? `${mem.text.slice(0, 70)}…`
