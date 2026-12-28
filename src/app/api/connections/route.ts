@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { connection } from "next/server";
 import {
   loadConnections,
   saveConnections,
@@ -15,6 +16,10 @@ import type {
 export async function GET(): Promise<
   NextResponse<{ connections: MaskedConnection[] }>
 > {
+  // Mark as request-bound so this is never prerendered or cached at build
+  // time (the Cache Components equivalent of force-dynamic).
+  await connection();
+
   const connections = loadConnections();
   const masked = connections.map(maskConnection);
   return NextResponse.json({ connections: masked });

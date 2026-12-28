@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { connection } from "next/server";
 import { loadConnections } from "@/lib/config";
 import { getAdapter } from "@/lib/adapters/registry";
 import type { StatusResponse, ProviderStatusResult } from "@/lib/types";
@@ -27,6 +28,10 @@ async function pollNode(
 }
 
 export async function GET(): Promise<NextResponse<StatusResponse>> {
+  // Mark this handler as request-bound so it is never prerendered or
+  // cached at build time (the Cache Components equivalent of force-dynamic).
+  await connection();
+
   const connections = loadConnections();
   const enabledConnections = connections.filter((c) => c.enabled);
 
