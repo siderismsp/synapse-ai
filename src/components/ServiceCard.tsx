@@ -29,6 +29,7 @@ import {
   Check,
   X,
   Play,
+  Plus,
   Server,
   LayoutList,
   ChevronLeft,
@@ -129,10 +130,17 @@ function ServiceCard({
   const latency = latencyHistory[connection.id] ?? [];
   const gpu = gpuHistory[connection.id];
   const status = nodeStatus?.status ?? "offline";
-  const icon = CATEGORY_ICONS[connection.category] ?? CATEGORY_ICONS.generic;
+  const icon =
+    connection.type === "services"
+      ? CATEGORY_ICONS.services
+      : (CATEGORY_ICONS[connection.category] ?? CATEGORY_ICONS.generic);
   const colorClass = CATEGORY_COLORS[connection.category] ?? "text-gray-400";
   const badgeBg = CATEGORY_BADGE_BG[connection.category] ?? CATEGORY_BADGE_BG.generic;
   const dotClass = STATUS_DOT[status] ?? STATUS_DOT.offline;
+  const isServices = connection.type === "services";
+  const serviceResults = nodeStatus?.services?.endpoints ?? [];
+  const serviceConfigured = connection.endpoints ?? [];
+  const serviceUp = serviceResults.filter((r) => r.status !== "red").length;
 
   return (
     <div className="relative surface-panel p-4 flex flex-col gap-3 group hover:border-white/[0.12] transition-colors">
@@ -162,14 +170,42 @@ function ServiceCard({
         </div>
       ) : (
         <>
-      {/* Header row */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <span className={colorClass}>{icon}</span>
-          <span className="font-medium text-sm text-gray-200 truncate max-w-[140px]">
-            {connection.name}
-          </span>
-        </div>
+          {isServices ? (
+            /* Services watchlist header: icon + name + N/N online + status dot */
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="text-[#38BDF8]">{icon}</span>
+                <span className="font-medium text-sm text-gray-200 truncate">
+                  {connection.name}
+                </span>
+                <span className="telemetry text-[10px] text-gray-600 shrink-0">
+                  {serviceUp}/{serviceConfigured.length} online
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => onEdit(connection.id)}
+                  className="p-1 rounded hover:bg-white/[0.06] text-gray-600 hover:text-gray-400 transition-colors"
+                  title="Edit connection"
+                >
+                  <Pencil size={11} />
+                </button>
+                <Circle
+                  size={7}
+                  className={`${dotClass} ${status === "online" ? "led-pulse" : ""}`}
+                  fill="currentColor"
+                />
+              </div>
+            </div>
+          ) : (
+            /* Header row */
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className={colorClass}>{icon}</span>
+                <span className="font-medium text-sm text-gray-200 truncate max-w-[140px]">
+                  {connection.name}
+                </span>
+              </div>
         <div className="flex items-center gap-1.5">
           {connection.webUiUrl && (
             <a
@@ -208,18 +244,24 @@ function ServiceCard({
           )}
         </div>
       </div>
+          )}
 
-      {/* Category badge */}
+      {/* Category badge (services cards get a "watchlist" badge) */}
       <div className="flex items-center gap-2">
         <span
-          className={`inline-flex px-2 py-0.5 rounded text-[10px] font-medium border ${badgeBg}`}
+          className={`inline-flex px-2 py-0.5 rounded text-[10px] font-medium border ${
+            isServices
+              ? "bg-[#38BDF8]/10 text-[#38BDF8]/80 border-[#38BDF8]/20"
+              : badgeBg
+          }`}
         >
-          {connection.category}
+          {isServices ? "watchlist" : connection.category}
         </span>
       </div>
 
-      {/* Full-width metric sparkline (GPU cards get dual load/temp series) */}
-      {connection.category === "gpu" && gpu ? (
+      {/* Full-width metric sparkline (GPU cards get dual load/temp series;
+          services cards skip it — per-endpoint sparklines live in rows) */}
+      {isServices ? null : connection.category === "gpu" && gpu ? (
         <GpuSparklines load={gpu.load} temp={gpu.temp} />
       ) : (
         <MetricSparkline connection={connection} latency={latency} status={status} />
@@ -241,6 +283,16 @@ function ServiceCard({
           <Search size={12} />
           Inspect
         </button>
+        {isServices && (
+          <button
+            onClick={() => onInspectTab(connection.id, "overview")}
+            className="flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded-md text-xs font-medium bg-cyan/10 text-cyan/90 hover:bg-cyan/20 transition-colors"
+            title="Open the watchlist manager to add endpoints"
+          >
+            <Plus size={11} />
+            Add Service
+          </button>
+        )}
         {(connection.category === "local-engine" ||
           connection.type === "openai-compat" ||
           connection.type === "ollama") && (
@@ -710,7 +762,6 @@ function ServicesCompactPanel({
   const lastCheckedRef = useRef<string | null>(null);
   const results = nodeStatus?.services?.endpoints ?? [];
   const configured = connection.endpoints ?? [];
-  const upCount = results.filter((r) => r.status !== "red").length;
 
   useEffect(() => {
     const checkedAt = nodeStatus?.services?.endpoints?.[0]?.checkedAt;
@@ -757,7 +808,7 @@ function ServicesCompactPanel({
   }
 
   return (
-    <div className="flex flex-col gap-1 max-h-[140px] overflow-y-auto custom-scroll -mr-1 pr-1">
+    <div className="flex flex-col gap-1">
       {configured.map((ep) => {
         const result = results.find((r) => r.id === ep.id);
         const status = result?.status ?? "red";
@@ -818,11 +869,6 @@ function ServicesCompactPanel({
           </div>
         );
       })}
-      {results.length > 0 && (
-        <span className="text-[9px] text-gray-700 mt-0.5">
-          {upCount}/{configured.length} up
-        </span>
-      )}
     </div>
   );
 }

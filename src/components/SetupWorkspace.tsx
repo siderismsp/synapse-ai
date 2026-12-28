@@ -76,15 +76,9 @@ const PROVIDER_PRESETS: {
   },
   {
     type: "services",
-    label: "Services Watchlist",
+    label: "Services (Endpoint Watchlist)",
     category: "generic",
     defaultUrl: "",
-  },
-  {
-    type: "generic",
-    label: "Generic HTTP",
-    category: "generic",
-    defaultUrl: "http://localhost:3000",
   },
 ];
 
