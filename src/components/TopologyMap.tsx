@@ -348,21 +348,48 @@ function TopologyEditor({
   const [saved, setSaved] = useState(false);
   const didFitRef = useRef(false);
   const prevEditModeRef = useRef(editMode);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+
+  /** Fit options that always allow zooming out far enough to fit all nodes */
+  const fitOpts = useMemo(
+    () => ({ padding: 0.18, minZoom: 0.2, maxZoom: 1, duration: 150 }),
+    [],
+  );
 
   // One-time fitView on first mount with nodes present
   useEffect(() => {
     if (didFitRef.current || nodes.length === 0) return;
     didFitRef.current = true;
-    fitView({ padding: 0.15 });
-  }, [nodes, fitView]);
+    fitView({ ...fitOpts, duration: 0 });
+  }, [nodes, fitView, fitOpts]);
 
-  // Re-fit after exiting edit mode so the layout scales into the compact view
+  // Re-fit after exiting edit mode so the layout scales into the compact view.
+  // Small delay lets the new (smaller) container height apply first.
   useEffect(() => {
     if (prevEditModeRef.current && !editMode && nodes.length > 0) {
-      setTimeout(() => fitView({ padding: 0.15 }), 0);
+      setTimeout(() => fitView(fitOpts), 50);
     }
     prevEditModeRef.current = editMode;
-  }, [editMode, nodes, fitView]);
+  }, [editMode, nodes, fitView, fitOpts]);
+
+  // Re-fit whenever the container resizes outside edit mode (height
+  // transition settling) so React Flow measures the final container, not
+  // the stale edit-mode height.
+  useEffect(() => {
+    if (editMode) return;
+    const el = wrapperRef.current;
+    if (!el || nodes.length === 0) return;
+    let raf = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => fitView(fitOpts));
+    });
+    observer.observe(el);
+    return () => {
+      cancelAnimationFrame(raf);
+      observer.disconnect();
+    };
+  }, [editMode, nodes, fitView, fitOpts]);
 
   const onConnect: OnConnect = useCallback(
     (params) => {
@@ -602,8 +629,8 @@ function TopologyEditor({
       });
       return seeded;
     });
-    setTimeout(() => fitView({ padding: 0.2 }), 0);
-  }, [setNodes, setEdges, connections, fitView]);
+    setTimeout(() => fitView(fitOpts), 0);
+  }, [setNodes, setEdges, connections, fitView, fitOpts]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -652,7 +679,7 @@ function TopologyEditor({
   };
 
   return (
-    <div className="relative w-full h-full">
+    <div ref={wrapperRef} className="relative w-full h-full">
       {editMode && (
         <div className="absolute top-2 right-2 z-10 flex items-center gap-1.5">
           <button
@@ -704,7 +731,7 @@ function TopologyEditor({
         deleteKeyCode={null}
         zoomOnScroll={false}
         zoomOnDoubleClick={false}
-        minZoom={0.5}
+        minZoom={0.2}
         maxZoom={1.5}
         proOptions={{ hideAttribution: true }}
       >
