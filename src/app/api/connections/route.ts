@@ -69,6 +69,7 @@ export async function POST(
       category: body.category ?? "generic",
       webUiUrl: body.webUiUrl ?? null,
       connectsTo: body.connectsTo ?? [],
+      ...(typeof body.memoryType === "string" && { memoryType: body.memoryType }),
       meta: body.meta ?? {},
     };
 

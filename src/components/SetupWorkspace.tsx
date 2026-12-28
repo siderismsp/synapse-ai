@@ -119,6 +119,7 @@ export function SetupWorkspace({ onExit, onEdit }: SetupWorkspaceProps) {
   const [baseUrl, setBaseUrl] = useState("http://localhost:8080");
   const [apiKeyRef, setApiKeyRef] = useState("");
   const [webUiUrl, setWebUiUrl] = useState("");
+  const [memoryType, setMemoryType] = useState("");
   const [category, setCategory] = useState<ConnectionCategory>("local-engine");
 
   const [testing, setTesting] = useState(false);
@@ -192,11 +193,13 @@ export function SetupWorkspace({ onExit, onEdit }: SetupWorkspaceProps) {
         apiKeyRef: apiKeyRef || null,
         category,
         webUiUrl: webUiUrl || null,
+        ...(type === "proxmox" && { memoryType: memoryType.trim() || null }),
       });
       // Reset form for the next connection
       setName("");
       setApiKeyRef("");
       setWebUiUrl("");
+      setMemoryType("");
       setFormTest(null);
     } catch (err) {
       setFormError(
@@ -376,6 +379,24 @@ export function SetupWorkspace({ onExit, onEdit }: SetupWorkspaceProps) {
               className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm telemetry text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-cyan/40"
             />
           </div>
+
+          {/* Memory Type (Proxmox display label) */}
+          {type === "proxmox" && (
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-medium text-gray-400">
+                Memory Type (optional)
+              </label>
+              <input
+                value={memoryType}
+                onChange={(e) => setMemoryType(e.target.value)}
+                placeholder="DDR4 ECC"
+                className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-cyan/40"
+              />
+              <p className="text-[10px] text-gray-600">
+                Display label shown next to the MEMORY bar on the host card.
+              </p>
+            </div>
+          )}
 
           {/* Inline test status banner */}
           {testing && (

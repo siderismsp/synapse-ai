@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connection } from "next/server";
 import { findConnection, resolveApiKey } from "@/lib/config";
+import { cleanCpuModel } from "@/lib/adapters/proxmox";
 import type { ProxmoxGuest, ProxmoxStatus } from "@/lib/types";
 
 export interface ProxmoxProxyResponse extends ProxmoxStatus {
@@ -20,6 +21,12 @@ interface PveStatus {
   mem?: number;
   maxmem?: number;
   uptime?: number;
+  cpuinfo?: {
+    model?: string;
+    cores?: number;
+    cpus?: number;
+    sockets?: number;
+  };
 }
 
 interface PveGuest {
@@ -162,6 +169,10 @@ export async function GET(
       uptimeSeconds: Math.round(status.uptime ?? 0),
       vms: (qemu ?? []).map((g) => toGuest(g, "vm")),
       lxcs: (lxc ?? []).map((g) => toGuest(g, "ct")),
+      cpuModel: cleanCpuModel(status.cpuinfo?.model),
+      cpuCores: status.cpuinfo?.cores,
+      cpuThreads: status.cpuinfo?.cpus,
+      cpuSockets: status.cpuinfo?.sockets,
     });
   } catch (err) {
     const message =

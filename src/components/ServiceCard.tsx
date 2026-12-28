@@ -496,7 +496,13 @@ function memBarColor(pct: number): string {
 }
 
 /** Proxmox card body: memory bar, guest counts, compact running-guest list */
-function ProxmoxCompactPanel({ nodeStatus }: { nodeStatus: ProviderStatusResult }) {
+function ProxmoxCompactPanel({
+  nodeStatus,
+  connection,
+}: {
+  nodeStatus: ProviderStatusResult;
+  connection: MaskedConnection;
+}) {
   const px = nodeStatus.proxmox;
   if (!px) {
     return <div className="text-xs text-gray-600 telemetry">Waiting for data…</div>;
@@ -506,13 +512,34 @@ function ProxmoxCompactPanel({ nodeStatus }: { nodeStatus: ProviderStatusResult 
   const runningLxcs = px.lxcs.filter((g) => g.status === "running");
   const guests = [...runningVms, ...runningLxcs].sort((a, b) => a.vmid - b.vmid);
 
+  // Compact hardware subtitle, e.g. "Intel Xeon E5-2650 v4 @ 2.20GHz · 32T"
+  const threadCount = px.cpuThreads ?? 0;
+  const hardwareLine = [px.cpuModel, threadCount > 0 ? `${threadCount}T` : null]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <div className="flex flex-col gap-2">
+      {/* Host hardware subtitle */}
+      {hardwareLine && (
+        <div
+          className="text-[10px] text-gray-500 truncate"
+          title={hardwareLine}
+        >
+          {hardwareLine}
+        </div>
+      )}
+
       {/* Memory bar */}
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between">
           <span className="text-[9px] uppercase tracking-wider text-gray-600">
             Memory
+            {connection.memoryType && (
+              <span className="ml-1 normal-case tracking-normal text-gray-500">
+                · {connection.memoryType}
+              </span>
+            )}
           </span>
           <span className="telemetry text-[10px] text-gray-400">
             {px.memUsedGb} / {px.memTotalGb} GB
@@ -599,7 +626,7 @@ function TelemetryBlock({
 
   // Proxmox VE host card: CPU sparkline + memory bar + guest summary
   if (connection.type === "proxmox") {
-    return <ProxmoxCompactPanel nodeStatus={nodeStatus} />;
+    return <ProxmoxCompactPanel nodeStatus={nodeStatus} connection={connection} />;
   }
 
   // Local LLM cards (local-engine template)

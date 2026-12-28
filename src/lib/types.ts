@@ -38,6 +38,8 @@ export interface ConnectionConfig {
   connectsTo: string[];
   /** Saved topology editor coordinates (optional, set via /api/topology) */
   position?: { x: number; y: number };
+  /** Optional display-only label (e.g. Proxmox host memory type like "DDR4 ECC") */
+  memoryType?: string | null;
   meta: {
     description?: string;
     [key: string]: unknown;
@@ -128,6 +130,11 @@ export interface ProxmoxStatus {
   uptimeSeconds: number;
   vms: ProxmoxGuest[];
   lxcs: ProxmoxGuest[];
+  /** Cleaned CPU model string from PVE cpuinfo (e.g. "Intel Xeon E5-2650 v4 @ 2.20GHz") */
+  cpuModel?: string;
+  cpuCores?: number;
+  cpuThreads?: number;
+  cpuSockets?: number;
 }
 
 export interface ProviderStatusResult {
@@ -218,6 +225,8 @@ export interface ConnectionCreateRequest {
   category?: ConnectionCategory;
   webUiUrl?: string | null;
   connectsTo?: string[];
+  /** Optional display-only label (e.g. Proxmox host memory type like "DDR4 ECC") */
+  memoryType?: string | null;
   meta?: Record<string, unknown>;
 }
 

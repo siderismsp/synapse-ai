@@ -77,6 +77,26 @@ interface PveStatus {
   mem?: number;
   maxmem?: number;
   uptime?: number;
+  cpuinfo?: {
+    model?: string;
+    cores?: number;
+    cpus?: number;
+    sockets?: number;
+  };
+}
+
+/**
+ * Clean a raw PVE cpuinfo model string for display, e.g.
+ * "Intel(R) Xeon(R) CPU E5-2650 v4 @ 2.20GHz" → "Intel Xeon E5-2650 v4 @ 2.20GHz".
+ */
+export function cleanCpuModel(model: string | undefined): string | undefined {
+  if (!model) return undefined;
+  const cleaned = model
+    .replace(/\((?:R|TM|C)\)/gi, "")
+    .replace(/\bCPU\b/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return cleaned.length > 0 ? cleaned : undefined;
 }
 
 interface PveGuest {
@@ -174,6 +194,10 @@ export const proxmoxAdapter: ProviderAdapter = {
           uptimeSeconds: Math.round(status.uptime ?? 0),
           vms,
           lxcs,
+          cpuModel: cleanCpuModel(status.cpuinfo?.model),
+          cpuCores: status.cpuinfo?.cores,
+          cpuThreads: status.cpuinfo?.cpus,
+          cpuSockets: status.cpuinfo?.sockets,
         },
       };
     } catch (err) {

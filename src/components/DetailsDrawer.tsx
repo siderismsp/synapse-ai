@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useDashboard } from "./DashboardProvider";
 import { Sparkline } from "./Sparkline";
-import type { ProviderStatusResult, GpuInfo, ProxmoxStatus } from "@/lib/types";
+import type { ProviderStatusResult, GpuInfo, ProxmoxStatus, MaskedConnection } from "@/lib/types";
 import { X, Play, Loader2, CheckCircle2, XCircle, ExternalLink, Pencil } from "lucide-react";
 import { Playground } from "./Playground";
 import { MemoryConstellation } from "./MemoryConstellation";
@@ -197,7 +197,9 @@ export function DetailsDrawer({
           )}
 
           {/* Proxmox host + guest table */}
-          {nodeStatus?.proxmox && <ProxmoxDetailPanel status={nodeStatus.proxmox} />}
+          {nodeStatus?.proxmox && (
+            <ProxmoxDetailPanel status={nodeStatus.proxmox} connection={connection} />
+          )}
 
           {/* Status */}
           <div className="flex items-center gap-3">
@@ -371,13 +373,27 @@ export function DetailsDrawer({
 }
 
 /** Full Proxmox host summary + VM/LXC table for the Inspect drawer */
-function ProxmoxDetailPanel({ status }: { status: ProxmoxStatus }) {
+function ProxmoxDetailPanel({
+  status,
+  connection,
+}: {
+  status: ProxmoxStatus;
+  connection?: MaskedConnection;
+}) {
   const guests = [...status.vms, ...status.lxcs].sort(
     (a, b) => a.vmid - b.vmid,
   );
   const running = guests.filter((g) => g.status === "running").length;
   const uptimeDays = Math.floor(status.uptimeSeconds / 86400);
   const uptimeHours = Math.floor((status.uptimeSeconds % 86400) / 3600);
+
+  // Host hardware summary, e.g. "2 sockets · 14 cores · 28 threads"
+  const cpuSummary =
+    status.cpuSockets != null && status.cpuCores != null && status.cpuThreads != null
+      ? `${status.cpuSockets} socket${status.cpuSockets === 1 ? "" : "s"} · ${status.cpuCores} cores · ${status.cpuThreads} threads`
+      : status.cpuCores != null && status.cpuThreads != null
+        ? `${status.cpuCores} cores · ${status.cpuThreads} threads`
+        : null;
 
   return (
     <div className="flex flex-col gap-3">
@@ -389,6 +405,25 @@ function ProxmoxDetailPanel({ status }: { status: ProxmoxStatus }) {
           up {uptimeDays}d {uptimeHours}h
         </span>
       </div>
+
+      {/* Host hardware summary */}
+      {(status.cpuModel || cpuSummary || connection?.memoryType) && (
+        <div className="surface-panel-elevated px-3 py-2 flex flex-col gap-0.5">
+          {status.cpuModel && (
+            <span className="text-xs text-gray-200 truncate" title={status.cpuModel}>
+              {status.cpuModel}
+            </span>
+          )}
+          <div className="flex items-center gap-2 text-[10px] text-gray-500">
+            {cpuSummary && <span className="telemetry">{cpuSummary}</span>}
+            {connection?.memoryType && (
+              <span className="px-1.5 py-px rounded border border-amber/20 bg-amber/5 text-amber/80">
+                {connection.memoryType}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Host KPIs */}
       <div className="grid grid-cols-3 gap-2">

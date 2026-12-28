@@ -38,6 +38,7 @@ export async function PATCH(
       ...(body.category !== undefined && { category: body.category }),
       ...(body.webUiUrl !== undefined && { webUiUrl: body.webUiUrl }),
       ...(body.connectsTo !== undefined && { connectsTo: body.connectsTo }),
+      ...(body.memoryType !== undefined && { memoryType: body.memoryType }),
       ...(body.meta !== undefined && { meta: { ...existing.meta, ...body.meta } }),
     };
 

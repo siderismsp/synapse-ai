@@ -80,6 +80,7 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
   const [apiKeyRef, setApiKeyRef] = useState("");
   const [category, setCategory] = useState<ConnectionCategory>("local-engine");
   const [webUiUrl, setWebUiUrl] = useState("");
+  const [memoryType, setMemoryType] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -92,6 +93,7 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
       setApiKeyRef(existing?.apiKeyRef ?? "");
       setCategory(existing?.category ?? "local-engine");
       setWebUiUrl(existing?.webUiUrl ?? "");
+      setMemoryType(existing?.memoryType ?? "");
       setSaving(false);
       setError(null);
     }
@@ -121,6 +123,7 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
         apiKeyRef: apiKeyRef || null,
         category,
         webUiUrl: webUiUrl || null,
+        ...(type === "proxmox" && { memoryType: memoryType.trim() || null }),
       };
 
       if (existing) {
@@ -265,6 +268,25 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
                 className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-cyan/40 telemetry"
               />
             </div>
+
+            {/* Memory Type (Proxmox display label) */}
+            {type === "proxmox" && (
+              <div>
+                <label className="block text-xs font-medium text-gray-400 mb-1.5">
+                  Memory Type (optional)
+                </label>
+                <input
+                  type="text"
+                  value={memoryType}
+                  onChange={(e) => setMemoryType(e.target.value)}
+                  placeholder="DDR4 ECC"
+                  className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-cyan/40"
+                />
+                <p className="text-[10px] text-gray-600 mt-1">
+                  Display label shown next to the MEMORY bar on the host card.
+                </p>
+              </div>
+            )}
 
             {/* Error */}
             {error && (
