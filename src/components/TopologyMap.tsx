@@ -347,13 +347,22 @@ function TopologyEditor({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const didFitRef = useRef(false);
+  const prevEditModeRef = useRef(editMode);
 
   // One-time fitView on first mount with nodes present
   useEffect(() => {
     if (didFitRef.current || nodes.length === 0) return;
     didFitRef.current = true;
-    fitView({ padding: 0.2 });
+    fitView({ padding: 0.15 });
   }, [nodes, fitView]);
+
+  // Re-fit after exiting edit mode so the layout scales into the compact view
+  useEffect(() => {
+    if (prevEditModeRef.current && !editMode && nodes.length > 0) {
+      setTimeout(() => fitView({ padding: 0.15 }), 0);
+    }
+    prevEditModeRef.current = editMode;
+  }, [editMode, nodes, fitView]);
 
   const onConnect: OnConnect = useCallback(
     (params) => {
@@ -818,7 +827,13 @@ function TopologyMapInner({ onNodeClick }: TopologyMapProps) {
         </div>
       </div>
 
-      <div className={`h-[320px] lg:h-[520px] rounded-lg overflow-hidden ${editMode ? "topology-editing" : ""}`}>
+      <div
+        className={`rounded-lg overflow-hidden transition-[height] duration-200 ${
+          editMode
+            ? "topology-editing h-[360px] lg:h-[440px]"
+            : "h-[240px] lg:h-[280px]"
+        }`}
+      >
         <TopologyEditor
           connections={connections}
           editMode={editMode}
