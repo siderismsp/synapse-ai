@@ -1,0 +1,551 @@
+"use client";
+
+import { useRef, useEffect, useState, useCallback, useMemo } from "react";
+import { Loader2, AlertCircle, Pause, Play } from "lucide-react";
+import type {
+  HindsightGraphResponse,
+  HindsightGraphNode,
+} from "@/app/api/hindsight/[id]/graph/route";
+
+// --- Layout types ---
+
+interface LayoutNode {
+  id: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  degree: number;
+  node: HindsightGraphNode;
+}
+
+interface LayoutEdge {
+  a: number; // index into nodes
+  b: number;
+  linkType?: string;
+}
+
+interface MemoryConstellationProps {
+  connectionId: string;
+  /** compact = dashboard card (auto-fit, no controls); interactive = drawer */
+  mode: "compact" | "interactive";
+  /** Height in px for the canvas (compact default 140, interactive ~360) */
+  height?: number;
+}
+
+/** Blue → coral color scale by normalized link count */
+function degreeColor(t: number): string {
+  // Blue (#3B82F6) → cyan (#22D3EE) → amber (#FBBF24) → coral (#FB7185)
+  const stops: [number, number, number][] = [
+    [59, 130, 246],
+    [34, 211, 238],
+    [251, 191, 36],
+    [251, 113, 133],
+  ];
+  const clamped = Math.max(0, Math.min(1, t));
+  const seg = clamped * (stops.length - 1);
+  const i = Math.min(Math.floor(seg), stops.length - 2);
+  const f = seg - i;
+  const r = Math.round(stops[i][0] + (stops[i + 1][0] - stops[i][0]) * f);
+  const g = Math.round(stops[i][1] + (stops[i + 1][1] - stops[i][1]) * f);
+  const b = Math.round(stops[i][2] + (stops[i + 1][2] - stops[i][2]) * f);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+export function MemoryConstellation({
+  connectionId,
+  mode,
+  height,
+}: MemoryConstellationProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const [graph, setGraph] = useState<HindsightGraphResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [paused, setPaused] = useState(false);
+  const [selected, setSelected] = useState<HindsightGraphNode | null>(null);
+  const [hovered, setHovered] = useState<number | null>(null);
+
+  const canvasHeight = height ?? (mode === "compact" ? 140 : 360);
+
+  // --- Fetch graph ---
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    fetch(`/api/hindsight/${connectionId}/graph`)
+      .then(async (res) => {
+        const data: HindsightGraphResponse = await res.json();
+        if (cancelled) return;
+        if (!res.ok || data.error) {
+          setError(data.error ?? `Request failed (${res.status})`);
+          setGraph(null);
+        } else {
+          setGraph(data);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Fetch failed");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [connectionId]);
+
+  // --- Build layout model (force simulation input) ---
+  const layout = useMemo(() => {
+    if (!graph || graph.nodes.length === 0) return null;
+
+    const indexById = new Map<string, number>();
+    const nodes: LayoutNode[] = graph.nodes.map((n, i) => {
+      indexById.set(n.id, i);
+      return {
+        id: n.id,
+        // Deterministic pseudo-random initial placement in a disc
+        x: Math.cos(i * 2.399963) * (40 + (i % 17) * 6),
+        y: Math.sin(i * 2.399963) * (40 + (i % 13) * 7),
+        vx: 0,
+        vy: 0,
+        degree: 0,
+        node: n,
+      };
+    });
+
+    const edges: LayoutEdge[] = [];
+    for (const e of graph.edges) {
+      const a = indexById.get(e.source);
+      const b = indexById.get(e.target);
+      if (a !== undefined && b !== undefined && a !== b) {
+        edges.push({ a, b, linkType: e.linkType });
+        nodes[a].degree++;
+        nodes[b].degree++;
+      }
+    }
+
+    const maxDegree = Math.max(1, ...nodes.map((n) => n.degree));
+    return { nodes, edges, maxDegree };
+  }, [graph]);
+
+  // Pan/zoom + hover state (interactive mode)
+  const viewRef = useRef({ scale: 1, offsetX: 0, offsetY: 0 });
+  const dragRef = useRef<{ dragging: boolean; lastX: number; lastY: number }>({
+    dragging: false,
+    lastX: 0,
+    lastY: 0,
+  });
+  const hoveredRef = useRef<number | null>(null);
+  hoveredRef.current = hovered;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+
+  // --- Render + simulation loop ---
+  useEffect(() => {
+    if (!layout) return;
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    let raf = 0;
+    let simSteps = 0; // cool-down: stop simulating after layout settles
+
+    const resize = () => {
+      const w = container.clientWidth;
+      canvas.width = w * dpr;
+      canvas.height = canvasHeight * dpr;
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${canvasHeight}px`;
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(container);
+
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+
+    const draw = () => {
+      const l = layoutRef.current;
+      if (!l) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const w = canvas.width / dpr;
+      const h = canvas.height / dpr;
+
+      // --- Simulation step (skip when paused or settled) ---
+      const settleThreshold = mode === "compact" ? 120 : 400;
+      const simulate =
+        !pausedRef.current &&
+        !reducedMotion &&
+        (mode === "compact" ? simSteps < settleThreshold : true);
+
+      if (simulate && mode === "compact") simSteps++;
+
+      if (simulate) {
+        const { nodes, edges } = l;
+        // Repulsion (approximate: only neighbors within a radius via grid)
+        const cell = 60;
+        const grid = new Map<string, number[]>();
+        for (let i = 0; i < nodes.length; i++) {
+          const key = `${Math.floor(nodes[i].x / cell)},${Math.floor(nodes[i].y / cell)}`;
+          const bucket = grid.get(key);
+          if (bucket) bucket.push(i);
+          else grid.set(key, [i]);
+        }
+        for (let i = 0; i < nodes.length; i++) {
+          const ni = nodes[i];
+          const cx = Math.floor(ni.x / cell);
+          const cy = Math.floor(ni.y / cell);
+          for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+              const bucket = grid.get(`${cx + dx},${cy + dy}`);
+              if (!bucket) continue;
+              for (const j of bucket) {
+                if (j <= i) continue;
+                const nj = nodes[j];
+                let ddx = ni.x - nj.x;
+                let ddy = ni.y - nj.y;
+                let dist2 = ddx * ddx + ddy * ddy;
+                if (dist2 < 1) {
+                  ddx = (i % 7) - 3;
+                  ddy = (j % 5) - 2;
+                  dist2 = 1;
+                }
+                if (dist2 > cell * cell) continue;
+                const force = 120 / dist2;
+                const dist = Math.sqrt(dist2);
+                ni.vx += (ddx / dist) * force;
+                ni.vy += (ddy / dist) * force;
+                nj.vx -= (ddx / dist) * force;
+                nj.vy -= (ddy / dist) * force;
+              }
+            }
+          }
+        }
+        // Spring attraction along edges
+        for (const e of edges) {
+          const na = nodes[e.a];
+          const nb = nodes[e.b];
+          const dx = nb.x - na.x;
+          const dy = nb.y - na.y;
+          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+          const target = 70;
+          const force = (dist - target) * 0.004;
+          na.vx += (dx / dist) * force * dist;
+          na.vy += (dy / dist) * force * dist;
+          nb.vx -= (dx / dist) * force * dist;
+          nb.vy -= (dy / dist) * force * dist;
+        }
+        // Gentle centering + integrate
+        for (const n of nodes) {
+          n.vx -= n.x * 0.0015;
+          n.vy -= n.y * 0.0015;
+          n.vx *= 0.85;
+          n.vy *= 0.85;
+          n.x += n.vx;
+          n.y += n.vy;
+        }
+      }
+
+      // --- Auto-fit transform (compact) or apply pan/zoom (interactive) ---
+      let scale: number;
+      let ox: number;
+      let oy: number;
+      if (mode === "compact") {
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const n of l.nodes) {
+          if (n.x < minX) minX = n.x;
+          if (n.x > maxX) maxX = n.x;
+          if (n.y < minY) minY = n.y;
+          if (n.y > maxY) maxY = n.y;
+        }
+        const spanX = Math.max(1, maxX - minX);
+        const spanY = Math.max(1, maxY - minY);
+        scale = Math.min((w - 24) / spanX, (h - 24) / spanY, 2.2);
+        ox = w / 2 - ((minX + maxX) / 2) * scale;
+        oy = h / 2 - ((minY + maxY) / 2) * scale;
+        viewRef.current = { scale, offsetX: ox, offsetY: oy };
+      } else {
+        const v = viewRef.current;
+        scale = v.scale;
+        ox = v.offsetX + w / 2;
+        oy = v.offsetY + h / 2;
+      }
+
+      // --- Draw ---
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      ctx.translate(ox, oy);
+      ctx.scale(scale, scale);
+
+      const hoverIdx = hoveredRef.current;
+      const selIdx =
+        selectedRef.current != null
+          ? l.nodes.findIndex((n) => n.id === selectedRef.current!.id)
+          : -1;
+      const highlightIdx = hoverIdx ?? (selIdx >= 0 ? selIdx : null);
+
+      // Edges
+      const connectedToHover = new Set<number>();
+      if (highlightIdx !== null) {
+        for (const e of l.edges) {
+          if (e.a === highlightIdx) connectedToHover.add(e.b);
+          if (e.b === highlightIdx) connectedToHover.add(e.a);
+        }
+      }
+
+      ctx.lineWidth = Math.max(0.4, 1 / scale);
+      for (const e of l.edges) {
+        const na = l.nodes[e.a];
+        const nb = l.nodes[e.b];
+        const isHighlighted =
+          highlightIdx !== null &&
+          (e.a === highlightIdx || e.b === highlightIdx);
+        if (highlightIdx !== null && !isHighlighted) {
+          ctx.strokeStyle = "rgba(148, 163, 184, 0.04)";
+        } else if (isHighlighted) {
+          ctx.strokeStyle = "rgba(34, 211, 238, 0.55)";
+          ctx.lineWidth = Math.max(0.8, 1.6 / scale);
+        } else {
+          ctx.strokeStyle = "rgba(148, 163, 184, 0.12)";
+        }
+        ctx.beginPath();
+        ctx.moveTo(na.x, na.y);
+        ctx.lineTo(nb.x, nb.y);
+        ctx.stroke();
+      }
+
+      // Nodes
+      for (let i = 0; i < l.nodes.length; i++) {
+        const n = l.nodes[i];
+        const t = n.degree / l.maxDegree;
+        const radius = 2.5 + t * 4.5;
+        const color = degreeColor(t);
+        const dimmed =
+          highlightIdx !== null &&
+          i !== highlightIdx &&
+          !connectedToHover.has(i);
+
+        // Subtle glow for well-connected nodes (compact mode keeps it cheap)
+        if (!dimmed && (t > 0.35 || i === highlightIdx)) {
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, radius * 2.4, 0, Math.PI * 2);
+          ctx.fillStyle = color.replace("rgb", "rgba").replace(")", ", 0.10)");
+          ctx.fill();
+        }
+
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, radius, 0, Math.PI * 2);
+        ctx.fillStyle = dimmed ? "rgba(100, 116, 139, 0.35)" : color;
+        ctx.fill();
+
+        if (i === highlightIdx) {
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, radius + 2 / scale, 0, Math.PI * 2);
+          ctx.strokeStyle = "#22D3EE";
+          ctx.lineWidth = Math.max(1, 1.5 / scale);
+          ctx.stroke();
+        }
+      }
+
+      raf = requestAnimationFrame(draw);
+    };
+
+    raf = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(raf);
+      observer.disconnect();
+    };
+  }, [layout, mode, canvasHeight]);
+
+  // --- Interaction handlers (interactive mode) ---
+  const worldFromEvent = useCallback(
+    (e: React.MouseEvent): { x: number; y: number } => {
+      const canvas = canvasRef.current!;
+      const rect = canvas.getBoundingClientRect();
+      const v = viewRef.current;
+      const px = e.clientX - rect.left - rect.width / 2 - v.offsetX;
+      const py = e.clientY - rect.top - rect.height / 2 - v.offsetY;
+      return { x: px / v.scale, y: py / v.scale };
+    },
+    [],
+  );
+
+  const findNodeAt = useCallback(
+    (wx: number, wy: number): number | null => {
+      const l = layoutRef.current;
+      if (!l) return null;
+      const v = viewRef.current;
+      const hitRadius = Math.max(8, 10 / v.scale);
+      let best: number | null = null;
+      let bestDist = hitRadius * hitRadius;
+      for (let i = 0; i < l.nodes.length; i++) {
+        const dx = l.nodes[i].x - wx;
+        const dy = l.nodes[i].y - wy;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestDist) {
+          bestDist = d2;
+          best = i;
+        }
+      }
+      return best;
+    },
+    [],
+  );
+
+  const handleWheel = useCallback((e: React.WheelEvent) => {
+    e.preventDefault();
+    const v = viewRef.current;
+    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+    v.scale = Math.max(0.15, Math.min(6, v.scale * factor));
+  }, []);
+
+  const handleMouseDown = useCallback((e: React.MouseEvent) => {
+    dragRef.current = { dragging: true, lastX: e.clientX, lastY: e.clientY };
+  }, []);
+
+  const handleMouseMove = useCallback(
+    (e: React.MouseEvent) => {
+      if (dragRef.current.dragging) {
+        const v = viewRef.current;
+        v.offsetX += e.clientX - dragRef.current.lastX;
+        v.offsetY += e.clientY - dragRef.current.lastY;
+        dragRef.current.lastX = e.clientX;
+        dragRef.current.lastY = e.clientY;
+        return;
+      }
+      const { x, y } = worldFromEvent(e);
+      const idx = findNodeAt(x, y);
+      setHovered(idx);
+    },
+    [worldFromEvent, findNodeAt],
+  );
+
+  const handleMouseUp = useCallback(
+    (e: React.MouseEvent) => {
+      const wasDragging = dragRef.current.dragging;
+      dragRef.current.dragging = false;
+      // Treat as a click only if the pointer barely moved
+      if (!wasDragging) return;
+      const { x, y } = worldFromEvent(e);
+      const idx = findNodeAt(x, y);
+      if (idx !== null && layoutRef.current) {
+        setSelected(layoutRef.current.nodes[idx].node);
+      }
+    },
+    [worldFromEvent, findNodeAt],
+  );
+
+  const handleMouseLeave = useCallback(() => {
+    dragRef.current.dragging = false;
+    setHovered(null);
+  }, []);
+
+  // --- Render ---
+  if (loading) {
+    return (
+      <div
+        className="flex items-center justify-center text-gray-500"
+        style={{ height: canvasHeight }}
+      >
+        <Loader2 size={16} className="animate-spin text-indigo" />
+      </div>
+    );
+  }
+
+  if (error || !layout) {
+    return (
+      <div
+        className="flex flex-col items-center justify-center gap-2 px-4 text-center"
+        style={{ height: canvasHeight }}
+      >
+        <AlertCircle size={16} className="text-rose" />
+        <span className="text-xs text-rose break-all">
+          {error ?? "No memories in this bank"}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div ref={containerRef} className="relative w-full">
+        <canvas
+          ref={canvasRef}
+          className={
+            mode === "interactive"
+              ? "w-full rounded-lg bg-white/[0.02] border border-white/[0.05] cursor-grab active:cursor-grabbing"
+              : "w-full"
+          }
+          onWheel={mode === "interactive" ? handleWheel : undefined}
+          onMouseDown={mode === "interactive" ? handleMouseDown : undefined}
+          onMouseMove={mode === "interactive" ? handleMouseMove : undefined}
+          onMouseUp={mode === "interactive" ? handleMouseUp : undefined}
+          onMouseLeave={mode === "interactive" ? handleMouseLeave : undefined}
+        />
+        {mode === "interactive" && (
+          <div className="absolute top-2 right-2 flex gap-1.5">
+            <button
+              onClick={() => setPaused((p) => !p)}
+              className="p-1.5 rounded-md bg-[#11141D]/80 border border-white/[0.08] text-gray-400 hover:text-gray-200 transition-colors"
+              title={paused ? "Resume simulation" : "Pause simulation"}
+            >
+              {paused ? <Play size={12} /> : <Pause size={12} />}
+            </button>
+            {selected && (
+              <button
+                onClick={() => setSelected(null)}
+                className="px-2 py-1 rounded-md bg-[#11141D]/80 border border-white/[0.08] text-[10px] text-gray-400 hover:text-gray-200 transition-colors"
+              >
+                Clear selection
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Footer */}
+      {mode === "compact" ? (
+        <div className="telemetry text-[10px] text-gray-500">
+          {layout.nodes.length} memories · {layout.edges.length} links
+          {graph?.bankId ? (
+            <span className="text-gray-600"> · {graph.bankId}</span>
+          ) : null}
+        </div>
+      ) : (
+        selected && (
+          <div className="rounded-lg border border-indigo/25 bg-indigo/[0.06] px-3.5 py-3 flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-indigo truncate">
+                {selected.label}
+              </span>
+              {selected.date && (
+                <span className="telemetry text-[10px] text-gray-500 shrink-0">
+                  {selected.date.slice(0, 10)}
+                </span>
+              )}
+            </div>
+            {selected.text && (
+              <p className="text-[11px] text-gray-300 leading-relaxed line-clamp-6">
+                {selected.text}
+              </p>
+            )}
+            {selected.entities && (
+              <p className="telemetry text-[10px] text-gray-500">
+                {selected.entities}
+              </p>
+            )}
+          </div>
+        )
+      )}
+    </div>
+  );
+}

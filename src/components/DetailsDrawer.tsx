@@ -6,6 +6,7 @@ import { Sparkline } from "./Sparkline";
 import type { ProviderStatusResult, GpuInfo } from "@/lib/types";
 import { X, Play, Loader2, CheckCircle2, XCircle, ExternalLink, Pencil } from "lucide-react";
 import { Playground } from "./Playground";
+import { MemoryConstellation } from "./MemoryConstellation";
 
 interface DetailsDrawerProps {
   connectionId: string | null;
@@ -16,7 +17,7 @@ interface DetailsDrawerProps {
 export function DetailsDrawer({ connectionId, onClose, onEdit }: DetailsDrawerProps) {
   const { connections, status, latencyHistory, testInference } = useDashboard();
   const [testing, setTesting] = useState(false);
-  const [activeTab, setActiveTab] = useState<"overview" | "playground">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "playground" | "constellation">("overview");
   const [testResult, setTestResult] = useState<{
     success: boolean;
     ttftMs?: number;
@@ -34,6 +35,7 @@ export function DetailsDrawer({ connectionId, onClose, onEdit }: DetailsDrawerPr
   const supportsPlayground = ["openai-compat", "ollama", "openrouter"].includes(
     connection?.type ?? "",
   );
+  const isHindsight = connection?.type === "hindsight";
 
   useEffect(() => {
     setTestResult(null);
@@ -112,8 +114,8 @@ export function DetailsDrawer({ connectionId, onClose, onEdit }: DetailsDrawerPr
           </div>
         </div>
 
-        {/* Tab switcher (only for inference-capable providers) */}
-        {supportsPlayground && (
+        {/* Tab switcher (Playground for inference providers, Constellation for Hindsight) */}
+        {(supportsPlayground || isHindsight) && (
           <div className="flex items-center gap-1 px-5 pt-3">
             <button
               onClick={() => setActiveTab("overview")}
@@ -125,20 +127,38 @@ export function DetailsDrawer({ connectionId, onClose, onEdit }: DetailsDrawerPr
             >
               Overview
             </button>
-            <button
-              onClick={() => setActiveTab("playground")}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                activeTab === "playground"
-                  ? "bg-white/[0.06] text-gray-200"
-                  : "text-gray-500 hover:text-gray-300 hover:bg-white/[0.03]"
-              }`}
-            >
-              Playground
-            </button>
+            {supportsPlayground && (
+              <button
+                onClick={() => setActiveTab("playground")}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                  activeTab === "playground"
+                    ? "bg-white/[0.06] text-gray-200"
+                    : "text-gray-500 hover:text-gray-300 hover:bg-white/[0.03]"
+                }`}
+              >
+                Playground
+              </button>
+            )}
+            {isHindsight && (
+              <button
+                onClick={() => setActiveTab("constellation")}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                  activeTab === "constellation"
+                    ? "bg-white/[0.06] text-gray-200"
+                    : "text-gray-500 hover:text-gray-300 hover:bg-white/[0.03]"
+                }`}
+              >
+                Constellation
+              </button>
+            )}
           </div>
         )}
 
-        {activeTab === "playground" && supportsPlayground ? (
+        {activeTab === "constellation" && isHindsight ? (
+          <div className="p-5">
+            <MemoryConstellation connectionId={connection.id} mode="interactive" height={380} />
+          </div>
+        ) : activeTab === "playground" && supportsPlayground ? (
           <div className="p-5">
             <Playground connection={connection} nodeStatus={nodeStatus} />
           </div>

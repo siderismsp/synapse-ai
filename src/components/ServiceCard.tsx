@@ -2,6 +2,7 @@
 
 import { useDashboard } from "./DashboardProvider";
 import { Sparkline } from "./Sparkline";
+import { MemoryConstellation } from "./MemoryConstellation";
 import type { MaskedConnection, ProviderStatusResult } from "@/lib/types";
 import {
   Cpu,
@@ -178,6 +179,17 @@ function TelemetryBlock({
       <div className="text-xs text-rose/80 telemetry truncate" title={nodeStatus.error}>
         {nodeStatus.error}
       </div>
+    );
+  }
+
+  // Hindsight memory constellation (compact)
+  if (connection.type === "hindsight") {
+    return (
+      <MemoryConstellation
+        connectionId={connection.id}
+        mode="compact"
+        height={120}
+      />
     );
   }
 
