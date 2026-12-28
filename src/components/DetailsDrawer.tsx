@@ -224,7 +224,6 @@ export function DetailsDrawer({
             </h3>
             <Sparkline
               data={latency}
-              width={400}
               height={80}
               color="#22D3EE"
             />

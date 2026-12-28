@@ -117,6 +117,12 @@ function ServiceCard({
               <ExternalLink size={12} />
             </a>
           )}
+          {/* Muted ping badge (shown for every card; the sparkline may show real activity instead) */}
+          {status === "online" && latency.length > 0 && (
+            <span className="telemetry text-[9px] text-gray-600" title="Ping latency">
+              {latency[latency.length - 1]}ms
+            </span>
+          )}
           <button
             onClick={() => onEdit(connection.id)}
             className="p-1 rounded hover:bg-white/[0.06] text-gray-600 hover:text-gray-400 transition-colors"
@@ -146,13 +152,8 @@ function ServiceCard({
         </span>
       </div>
 
-      {/* Sparkline */}
-      <div className="flex items-center justify-between">
-        <Sparkline data={latency} color={status === "online" ? "#22D3EE" : "#FB7185"} />
-        <span className="telemetry text-xs text-gray-500">
-          {latency.length > 0 ? `${latency[latency.length - 1]}ms` : "—"}
-        </span>
-      </div>
+      {/* Full-width metric sparkline */}
+      <MetricSparkline connection={connection} latency={latency} status={status} />
 
       {/* Provider-aware telemetry block */}
       <TelemetryBlock
@@ -193,6 +194,82 @@ function ServiceCard({
           </a>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Full-width metric sparkline with a label row above it.
+ * Hindsight cards plot real ingestion activity from the read-only
+ * memories-timeseries proxy (7d); all other nodes plot ping latency.
+ */
+function MetricSparkline({
+  connection,
+  latency,
+  status,
+}: {
+  connection: MaskedConnection;
+  latency: number[];
+  status: string;
+}) {
+  const isHindsight = connection.type === "hindsight";
+  const [ingestion, setIngestion] = useState<{ data: number[]; perDay: number } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    if (!isHindsight) return;
+    let cancelled = false;
+    fetch(`/api/hindsight/${connection.id}/timeseries?period=7d`)
+      .then(async (res) => {
+        const json = (await res.json()) as {
+          buckets?: Array<{ world: number; experience: number; observation: number }>;
+        };
+        if (cancelled || !res.ok || !json.buckets) return;
+        const totals = json.buckets.map(
+          (b) => (b.world ?? 0) + (b.experience ?? 0) + (b.observation ?? 0),
+        );
+        if (totals.length === 0) return;
+        const perDay = Math.round(
+          totals.reduce((a, b) => a + b, 0) / Math.max(totals.length, 1),
+        );
+        setIngestion({ data: totals, perDay });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [connection.id, isHindsight]);
+
+  const color = status === "online" ? "#22D3EE" : "#FB7185";
+
+  if (isHindsight && ingestion) {
+    return (
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center justify-between">
+          <span className="text-[9px] uppercase tracking-wider text-gray-600">
+            Ingestion 7d
+          </span>
+          <span className="telemetry text-[10px] text-gray-400">
+            ~{ingestion.perDay} mem/day
+          </span>
+        </div>
+        <Sparkline data={ingestion.data} color={color} height={28} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center justify-between">
+        <span className="text-[9px] uppercase tracking-wider text-gray-600">
+          Latency
+        </span>
+        <span className="telemetry text-[10px] text-gray-400">
+          {latency.length > 0 ? `${latency[latency.length - 1]}ms` : "—"}
+        </span>
+      </div>
+      <Sparkline data={latency} color={color} height={28} />
     </div>
   );
 }

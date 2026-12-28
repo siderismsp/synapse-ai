@@ -4,17 +4,22 @@ import { useMemo, useId } from "react";
 
 interface SparklineProps {
   data: number[];
-  width?: number;
-  height?: number;
+  /** Rendered CSS color; the SVG itself stretches to full width */
   color?: string;
+  /** Rendered height in px (width always spans the container) */
+  height?: number;
 }
 
-export function Sparkline({
-  data,
-  width = 120,
-  height = 32,
-  color = "#22D3EE",
-}: SparklineProps) {
+/**
+ * Full-width responsive sparkline. The SVG uses a fixed logical width with
+ * preserveAspectRatio="none" so it spans 100% of the card while strokes stay
+ * crisp (non-scaling-stroke). With fewer than 2 samples a faint flat baseline
+ * is drawn so the block never collapses.
+ */
+export function Sparkline({ data, color = "#22D3EE", height = 32 }: SparklineProps) {
+  const width = 300; // logical units; stretched to container width
+  const gradientId = useId();
+
   const path = useMemo(() => {
     if (data.length < 2) return { line: "", fill: "" };
 
@@ -43,33 +48,51 @@ export function Sparkline({
       .join(" ");
 
     const fill = `${line} L${width},${height} L0,${height} Z`;
-
     return { line, fill };
-  }, [data, width, height]);
+  }, [data, height]);
 
   if (data.length < 2) {
     return (
-      <svg width={width} height={height} className="opacity-30">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
+        className="w-full block"
+        style={{ height }}
+        role="img"
+        aria-label="No data yet"
+      >
         <line
           x1={0}
           y1={height / 2}
           x2={width}
           y2={height / 2}
-          stroke="rgba(255,255,255,0.1)"
+          stroke="rgba(255,255,255,0.08)"
           strokeWidth={1}
+          vectorEffect="non-scaling-stroke"
         />
       </svg>
     );
   }
 
-  const gradientId = useId();
+  // Latest value dot (inset so it isn't clipped at the right edge)
+  const dataMin = Math.min(...data);
+  const dataMax = Math.max(...data);
+  const dataRange = dataMax - dataMin;
+  const pad = dataRange === 0 ? Math.max(dataMax * 0.1, 2) : dataRange * 0.15;
+  const min = dataMin - pad;
+  const max = dataMax + pad;
+  const range = max - min || 1;
+  const lastVal = data[data.length - 1];
+  const dotY = height - ((lastVal - min) / range) * (height - 4) - 2;
 
   return (
     <svg
-      width={width}
-      height={height}
-      className="block"
-      style={{ overflow: "visible" }}
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="none"
+      className="w-full block"
+      style={{ height }}
+      role="img"
+      aria-label="Metric trend"
     >
       <defs>
         <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
@@ -85,6 +108,7 @@ export function Sparkline({
         y2={height - 2}
         stroke="rgba(255,255,255,0.08)"
         strokeWidth={1}
+        vectorEffect="non-scaling-stroke"
       />
       <path d={path.fill} fill={`url(#${gradientId})`} />
       <path
@@ -94,20 +118,9 @@ export function Sparkline({
         strokeWidth={1.5}
         strokeLinecap="round"
         strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke"
       />
-      {/* Latest value dot (inset so it isn't clipped at the right edge) */}
-      {data.length > 1 && (() => {
-        const dataMin = Math.min(...data);
-        const dataMax = Math.max(...data);
-        const dataRange = dataMax - dataMin;
-        const pad = dataRange === 0 ? Math.max(dataMax * 0.1, 2) : dataRange * 0.15;
-        const min = dataMin - pad;
-        const max = dataMax + pad;
-        const range = max - min || 1;
-        const lastVal = data[data.length - 1];
-        const y = height - ((lastVal - min) / range) * (height - 4) - 2;
-        return <circle cx={width - 3} cy={y} r={2.5} fill={color} />;
-      })()}
+      <circle cx={width - 4} cy={dotY} r={2.5} fill={color} />
     </svg>
   );
 }
