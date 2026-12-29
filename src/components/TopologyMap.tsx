@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { ServiceIcon } from "./ServiceIcon";
 import {
   ReactFlow,
   Background,
@@ -88,6 +89,12 @@ type SynapseNodeData = {
   label: string;
   category: string;
   status: string;
+  /** Optional explicit icon (URL or dashboard-icons slug) */
+  icon?: string | null;
+  /** Provider type for smart brand defaults */
+  providerType?: string;
+  /** Candidate http(s) URLs for the auto-favicon proxy */
+  faviconUrls?: Array<string | null | undefined>;
 };
 
 const HANDLE_POSITIONS = [
@@ -138,6 +145,13 @@ function SynapseNode({ data, selected }: NodeProps) {
           background: statusColor,
           flexShrink: 0,
         }}
+      />
+      <ServiceIcon
+        size={20}
+        category={d.category}
+        providerType={d.providerType}
+        icon={d.icon}
+        faviconUrls={d.faviconUrls}
       />
       <div className="flex flex-col min-w-0">
         <span
@@ -568,6 +582,9 @@ function TopologyEditor({
           label: conn.name,
           category: conn.category,
           status: statusMap.get(conn.id) ?? "offline",
+          icon: conn.icon ?? null,
+          providerType: conn.type,
+          faviconUrls: [conn.webUiUrl, conn.baseUrl],
         };
         if (prevNode) {
           // Existing node: preserve position unconditionally, merge data only.

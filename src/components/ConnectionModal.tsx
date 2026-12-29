@@ -91,6 +91,7 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
   const [apiKeyRef, setApiKeyRef] = useState("");
   const [category, setCategory] = useState<ConnectionCategory>("local-engine");
   const [webUiUrl, setWebUiUrl] = useState("");
+  const [icon, setIcon] = useState("");
   const [memoryType, setMemoryType] = useState("");
   const [endpointDrafts, setEndpointDrafts] = useState<EndpointDraft[]>([]);
   const [cardMetrics, setCardMetrics] = useState<CardMetricsConfig>({});
@@ -111,6 +112,7 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
       setApiKeyRef(existing?.apiKeyRef ?? "");
       setCategory(existing?.category ?? "local-engine");
       setWebUiUrl(existing?.webUiUrl ?? "");
+      setIcon(existing?.icon ?? "");
       setMemoryType(existing?.memoryType ?? "");
       // Custom JSON: restore saved metric mapping and auto-probe so the
       // picker is populated on edit
@@ -236,6 +238,7 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
         apiKeyRef: apiKeyRef || null,
         category,
         webUiUrl: webUiUrl || null,
+        icon: icon.trim() || null,
         ...(type === "proxmox" && { memoryType: memoryType.trim() || null }),
         ...(isServices && { endpoints: endpointsPayload }),
         ...(isCustomJson && {
@@ -464,6 +467,25 @@ export function ConnectionModal({ open, onClose, editId }: ConnectionModalProps)
                 />
               </div>
             )}
+
+            {/* Icon override (auto favicon / brand slug / image URL) */}
+            <div>
+              <label className="block text-xs font-medium text-gray-400 mb-1.5">
+                Icon (optional)
+              </label>
+              <input
+                type="text"
+                value={icon}
+                onChange={(e) => setIcon(e.target.value)}
+                placeholder='Auto favicon, or slug like "nvidia" / "proxmox" / image URL'
+                className="w-full px-3 py-2 rounded-md bg-white/[0.04] border border-white/[0.08] text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-cyan/40"
+              />
+              <p className="text-[10px] text-gray-600 mt-1">
+                {isServices
+                  ? "Optional header icon — leave empty to use the watchlist glyph."
+                  : "Leave empty to auto-fetch the favicon, or use a dashboard-icons slug."}
+              </p>
+            </div>
 
             {/* Memory Type (Proxmox display label) */}
             {type === "proxmox" && (

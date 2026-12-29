@@ -36,6 +36,8 @@ export interface ConnectionConfig {
   category: ConnectionCategory;
   /** Optional URL to the provider's own web UI */
   webUiUrl: string | null;
+  /** Optional card/watchlist icon: full URL or dashboard-icons slug */
+  icon?: string | null;
   /** IDs of other connections this node connects to (for topology map) */
   connectsTo: string[];
   /** Saved topology editor coordinates (optional, set via /api/topology) */
@@ -312,6 +314,8 @@ export interface ConnectionCreateRequest {
   apiKeyRef?: string | null;
   category?: ConnectionCategory;
   webUiUrl?: string | null;
+  /** Optional card/watchlist icon: full URL or dashboard-icons slug */
+  icon?: string | null;
   connectsTo?: string[];
   /** Optional display-only label (e.g. Proxmox host memory type like "DDR4 ECC") */
   memoryType?: string | null;

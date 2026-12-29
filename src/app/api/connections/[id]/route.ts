@@ -37,6 +37,7 @@ export async function PATCH(
       ...(body.enabled !== undefined && { enabled: body.enabled }),
       ...(body.category !== undefined && { category: body.category }),
       ...(body.webUiUrl !== undefined && { webUiUrl: body.webUiUrl }),
+      ...(body.icon !== undefined && { icon: body.icon?.trim() || null }),
       ...(body.connectsTo !== undefined && { connectsTo: body.connectsTo }),
       ...(body.memoryType !== undefined && { memoryType: body.memoryType }),
       ...(Array.isArray(body.endpoints) && { endpoints: body.endpoints }),

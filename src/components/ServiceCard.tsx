@@ -3,6 +3,7 @@
 import { useDashboard } from "./DashboardProvider";
 import { Sparkline } from "./Sparkline";
 import { MemoryConstellation } from "./MemoryConstellation";
+import { ServiceIcon } from "./ServiceIcon";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   useHindsightStats,
@@ -130,11 +131,17 @@ const ServiceCard = memo(function ServiceCard({
   const latency = latencyHistory[connection.id] ?? [];
   const gpu = gpuHistory[connection.id];
   const status = nodeStatus?.status ?? "offline";
-  const icon =
-    connection.type === "services"
-      ? CATEGORY_ICONS.services
-      : (CATEGORY_ICONS[connection.category] ?? CATEGORY_ICONS.generic);
   const colorClass = CATEGORY_COLORS[connection.category] ?? "text-gray-400";
+  const headerIcon = (
+    <ServiceIcon
+      size={20}
+      category={connection.category}
+      providerType={connection.type}
+      icon={connection.icon}
+      faviconUrls={[connection.webUiUrl, connection.baseUrl]}
+      className={colorClass}
+    />
+  );
   const badgeBg = CATEGORY_BADGE_BG[connection.category] ?? CATEGORY_BADGE_BG.generic;
   const dotClass = STATUS_DOT[status] ?? STATUS_DOT.offline;
   const isServices = connection.type === "services";
@@ -174,7 +181,14 @@ const ServiceCard = memo(function ServiceCard({
             /* Services watchlist header: icon + name + N/N online + status dot */
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="text-[#38BDF8]">{icon}</span>
+                <ServiceIcon
+                  size={20}
+                  category="services"
+                  providerType="services"
+                  icon={connection.icon}
+                  faviconUrls={[connection.webUiUrl, connection.baseUrl]}
+                  className="text-[#38BDF8]"
+                />
                 <span className="font-medium text-sm text-gray-200 truncate">
                   {connection.name}
                 </span>
@@ -201,7 +215,7 @@ const ServiceCard = memo(function ServiceCard({
             /* Header row */
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <span className={colorClass}>{icon}</span>
+                {headerIcon}
                 <span className="font-medium text-sm text-gray-200 truncate max-w-[140px]">
                   {connection.name}
                 </span>
@@ -848,12 +862,18 @@ function ServicesCompactPanel({
             ) : (
               (() => {
                 const isHttp = ep.protocol === "http" || ep.protocol === "https";
+                const epUrl = `${ep.protocol}://${ep.host}:${ep.port}${ep.path ?? "/"}`;
                 const rowInner = (
                   <>
                     <Circle
                       size={6}
                       className={`${SERVICE_STATUS_DOT[status]} shrink-0 ${status === "red" ? "" : "led-pulse"}`}
                       fill="currentColor"
+                    />
+                    <ServiceIcon
+                      size={16}
+                      category="services"
+                      faviconUrls={[epUrl]}
                     />
                     <span className="text-[11px] text-gray-200 truncate max-w-[90px]">
                       {ep.name}

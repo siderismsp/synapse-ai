@@ -71,6 +71,7 @@ export async function POST(
       enabled: true,
       category: body.category ?? "generic",
       webUiUrl: body.webUiUrl ?? null,
+      ...(typeof body.icon === "string" && body.icon.trim() && { icon: body.icon.trim() }),
       connectsTo: body.connectsTo ?? [],
       ...(typeof body.memoryType === "string" && { memoryType: body.memoryType }),
       ...(Array.isArray(body.endpoints) && { endpoints: body.endpoints }),
