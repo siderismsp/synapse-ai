@@ -1,5 +1,8 @@
 # Synapse
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
+[![AlternativeTo](https://img.shields.io/badge/AlternativeTo-Synapse_AI-1E3A8A?style=flat-square&logo=alternativeto&logoColor=white)](https://alternativeto.net/software/synapse-ai/about/)
+
 > **A lightweight, self-hosted control plane for your Local & Hybrid AI stack — and your homelab.**
 
 Synapse is a single-page dashboard that gives you one pane of glass over everything you run: local LLM engines, GPU clusters, Proxmox VE hypervisors, agent gateways, memory systems, and the self-hosted services that keep your homelab alive — including **any JSON API** via the Custom JSON Endpoint integration. It is deliberately low-noise: **zero idle `requestAnimationFrame` loops**, ~2% idle browser CPU, and ~115 MB tab memory when idle.
@@ -120,6 +123,10 @@ src/
 ```
 
 All provider logic lives behind server-side API routes and a single adapter registry, so adding a new provider type is one adapter + one preset.
+
+## Support
+
+If Synapse is useful to you, please [leave a like on AlternativeTo](https://alternativeto.net/software/synapse-ai/about/) — it takes two seconds and helps the project get discovered by other homelabbers.
 
 ## License
 
