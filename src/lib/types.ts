@@ -196,6 +196,26 @@ export interface ProxmoxStatus {
   cpuSockets?: number;
 }
 
+/** Normalized Hermes agent gateway telemetry (from /api/status) */
+export interface HermesComponentStatus {
+  name: string;
+  status: string;
+}
+
+export interface HermesStatus {
+  version?: string;
+  releaseDate?: string;
+  /** Overall gateway health string (e.g. "ok", "degraded") */
+  overall?: string;
+  /** gateway_state / gateway_running */
+  gatewayState?: string;
+  platforms?: { configured: number; connected: number };
+  /** components.dashboard.recent_unhandled_errors */
+  recentErrors?: number;
+  /** Component statuses for gateway, dashboard, storage, platforms */
+  components: HermesComponentStatus[];
+}
+
 export interface ProviderStatusResult {
   connectionId: string;
   status: NodeStatus;
@@ -215,6 +235,8 @@ export interface ProviderStatusResult {
   gatewayStatus?: string;
   banks?: string[];
   memoryHealth?: string;
+  /** Hermes agent gateway telemetry */
+  hermes?: HermesStatus;
 
   // GPU node fields
   gpus?: GpuInfo[];

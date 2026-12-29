@@ -1009,9 +1009,10 @@ function EngineCompactPanel({ nodeStatus }: { nodeStatus: ProviderStatusResult }
   );
 }
 
-/** Compact panel for agent cards (Hermes): keeps version/gateway/platforms/
- *  sessions/links/last-check, adds a platform-connect pill strip and linked
- * -node status list from real gateway payload + connection data. */
+/** Compact panel for agent cards (Hermes): stat strip (version / gateway /
+ *  platforms / errors) from the /api/status payload, component status rows
+ *  with green-amber-rose dots, and a muted links/release/last-check line.
+ *  Falls back to legacy raw payload fields on older Hermes versions. */
 function AgentCompactPanel({
   nodeStatus,
   connection,
@@ -1019,64 +1020,104 @@ function AgentCompactPanel({
   nodeStatus: ProviderStatusResult;
   connection: MaskedConnection;
 }) {
+  const hermes = nodeStatus.hermes;
   const raw =
     nodeStatus.rawPayload && typeof nodeStatus.rawPayload === "object"
       ? (nodeStatus.rawPayload as Record<string, unknown>)
       : {};
-  const version = typeof raw._version === "string" ? raw._version : null;
-  const platforms =
+  const connectsTo = connection.connectsTo ?? [];
+
+  // Prefer the normalized /api/status payload; fall back to legacy fields.
+  const legacyPlatforms =
     raw._platforms != null && typeof raw._platforms === "object"
       ? (raw._platforms as { configured?: number; connected?: number })
       : null;
-  const connectsTo = connection.connectsTo ?? [];
+  const version =
+    hermes?.version ??
+    (typeof raw._version === "string" ? raw._version : null);
+  const gatewayState = hermes?.gatewayState ?? nodeStatus.gatewayStatus ?? null;
+  const platforms = hermes?.platforms ?? legacyPlatforms;
+  const recentErrors = hermes?.recentErrors ?? null;
 
-  // Component states from the Hermes gateway payload (real fields only)
-  const comps =
-    raw.components != null && typeof raw.components === "object"
-      ? (raw.components as Record<string, Record<string, unknown>>)
-      : undefined;
+  // Component states: normalized list first, legacy raw map as fallback.
   const componentRows: [string, string][] = [];
-  if (comps) {
-    for (const [name, comp] of Object.entries(comps)) {
-      const state =
-        typeof comp.state === "string"
-          ? comp.state
-          : typeof comp.status === "string"
-            ? comp.status
-            : null;
-      if (state) componentRows.push([name, state]);
+  if (hermes?.components?.length) {
+    for (const c of hermes.components) componentRows.push([c.name, c.status]);
+  } else {
+    const comps =
+      raw.components != null && typeof raw.components === "object"
+        ? (raw.components as Record<string, Record<string, unknown>>)
+        : undefined;
+    if (comps) {
+      for (const [name, comp] of Object.entries(comps)) {
+        const state =
+          typeof comp.state === "string"
+            ? comp.state
+            : typeof comp.status === "string"
+              ? comp.status
+              : null;
+        if (state) componentRows.push([name, state]);
+      }
     }
   }
 
+  const statusDotClass = (state: string) =>
+    state === "ok" || state === "up" || state === "running" || state === "healthy"
+      ? "bg-emerald"
+      : state === "degraded" || state === "warning"
+        ? "bg-amber"
+        : "bg-rose";
+
   const cells: [string, React.ReactNode][] = [];
   if (version) cells.push(["Version", version]);
-  if (nodeStatus.gatewayStatus)
-    cells.push(["Gateway", nodeStatus.gatewayStatus]);
+  if (gatewayState) cells.push(["Gateway", gatewayState]);
   if (platforms) {
+    const allUp =
+      platforms.connected != null &&
+      platforms.configured != null &&
+      platforms.connected === platforms.configured;
     cells.push([
       "Platforms",
-      <span key="plat">
-        <span className="text-emerald">
-          {platforms.connected ?? 0}/{platforms.configured ?? 0}
-        </span>{" "}
-        connected
+      <span key="plat" className={allUp ? "text-emerald" : "text-amber"}>
+        {platforms.connected ?? 0}/{platforms.configured ?? 0}
       </span>,
     ]);
   }
-  if (nodeStatus.activeSessions != null)
-    cells.push(["Sessions", String(nodeStatus.activeSessions)]);
+  if (recentErrors != null)
+    cells.push([
+      "Errors",
+      <span key="errs" className={recentErrors === 0 ? "text-emerald" : "text-amber"}>
+        {recentErrors}
+      </span>,
+    ]);
+
+  // Muted metadata line: links / release / last check.
+  const meta: string[] = [];
+  if (connectsTo.length > 0)
+    meta.push(`${connectsTo.length} link${connectsTo.length > 1 ? "s" : ""}`);
+  if (hermes?.releaseDate) meta.push(`Release ${hermes.releaseDate}`);
+  if (nodeStatus.timestamp)
+    meta.push(
+      `Last check ${new Date(nodeStatus.timestamp).toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      })}`,
+    );
 
   return (
     <div className="flex flex-col gap-2">
-      {/* Structured stat grid */}
+      {/* Structured stat grid (VAULT/GPU-style stat cells) */}
       {cells.length > 0 && (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
           {cells.map(([label, value]) => (
-            <div key={label} className="flex flex-col gap-0.5 min-w-0">
+            <div
+              key={label}
+              className="flex flex-col gap-0.5 px-2 py-1 rounded-md bg-white/[0.03] border border-white/[0.05] min-w-0"
+            >
               <span className="text-[9px] uppercase tracking-wider text-gray-600">
                 {label}
               </span>
-              <span className="text-[11px] text-gray-300 telemetry truncate">
+              <span className="telemetry text-[11px] text-gray-300 truncate">
                 {value}
               </span>
             </div>
@@ -1084,52 +1125,34 @@ function AgentCompactPanel({
         </div>
       )}
 
-      {/* Gateway component pills (VAULT-style compact list) */}
+      {/* Component status rows with green/amber/rose dots */}
       {componentRows.length > 0 && (
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-col gap-1">
           {componentRows.slice(0, 8).map(([name, state]) => (
-            <span
-              key={name}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.06] text-[9px] telemetry text-gray-400"
-              title={`${name}: ${state}`}
-            >
-              <Circle
-                size={5}
-                className={
-                  state === "ok" || state === "up" || state === "running" || state === "healthy"
-                    ? "bg-emerald"
-                    : state === "degraded" || state === "warning"
-                      ? "bg-amber"
-                      : "bg-rose"
-                }
-                fill="currentColor"
-              />
-              {name}
-            </span>
+            <div key={name} className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Circle
+                  size={6}
+                  className={statusDotClass(state)}
+                  fill="currentColor"
+                />
+                <span className="text-xs text-gray-300 truncate">{name}</span>
+              </div>
+              <span className="shrink-0 text-[9px] px-1 py-0.5 rounded bg-white/[0.05] border border-white/[0.06] text-gray-500 telemetry">
+                {state}
+              </span>
+            </div>
           ))}
         </div>
       )}
 
-      {/* Linked nodes (topology connectsTo) */}
-      {connectsTo.length > 0 && (
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="text-[9px] uppercase tracking-wider text-gray-600 shrink-0">
-            Links
-          </span>
-          <span className="telemetry text-[10px] text-gray-500 truncate" title={connectsTo.join(", ")}>
-            {connectsTo.length} connection{connectsTo.length > 1 ? "s" : ""}
-          </span>
-        </div>
-      )}
-
-      {/* Last check */}
-      {nodeStatus.timestamp && (
-        <span className="text-[10px] text-gray-600 telemetry">
-          Last check{" "}
-          {new Date(nodeStatus.timestamp).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          })}
+      {/* Muted metadata: links / release / last check */}
+      {meta.length > 0 && (
+        <span
+          className="text-[10px] text-gray-600 telemetry truncate"
+          title={connectsTo.length > 0 ? connectsTo.join(", ") : undefined}
+        >
+          {meta.join(" · ")}
         </span>
       )}
     </div>
