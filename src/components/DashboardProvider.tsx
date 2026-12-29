@@ -14,6 +14,7 @@ import type {
   ProviderStatusResult,
 } from "@/lib/types";
 import { generateDemoStatus, generateDemoInferenceResult, DEMO_LATENCY_SEEDS, DEMO_CONNECTIONS } from "@/lib/demo-data";
+import { getPathValue } from "./ServiceCard";
 
 const POLL_INTERVAL_MS = 10_000;
 /** Rolling per-node metric history cap (sparklines) */
@@ -212,21 +213,11 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
           typeof node.rawPayload === "object"
         ) {
           // Custom-json cards sparkline the user-chosen numeric field
-          const parts = node.cardMetrics.sparklinePath
-            .replace(/\[\]/g, "")
-            .split(".")
-            .filter(Boolean);
-          let cursor: unknown = node.rawPayload;
-          for (const part of parts) {
-            if (cursor == null || typeof cursor !== "object") {
-              cursor = undefined;
-              break;
-            }
-            cursor = (cursor as Record<string, unknown>)[part];
-          }
+          // (longest-prefix walker handles literal dotted JSON keys)
+          const sparkValue = getPathValue(node.rawPayload, node.cardMetrics.sparklinePath);
           value =
-            typeof cursor === "number" && Number.isFinite(cursor)
-              ? cursor
+            typeof sparkValue === "number" && Number.isFinite(sparkValue)
+              ? sparkValue
               : Math.round(node.latencyMs);
         } else {
           value = Math.round(node.latencyMs);

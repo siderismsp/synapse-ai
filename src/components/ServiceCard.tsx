@@ -1136,14 +1136,43 @@ function AgentCompactPanel({
   );
 }
 
-/** Safely walk a dot-separated path (with [] array indices) into a payload */
-function getPathValue(payload: unknown, path: string): unknown {
+/** Safely walk a dot-separated path into a payload, matching the longest
+ *  literal key at each level so JSON keys containing dots (e.g. Frigate's
+ *  `cpu_usages["frigate.full_system"]`) resolve reliably. Probe paths escape
+ *  such keys as `key\0.1`, which also resolves here. */
+export function getPathValue(payload: unknown, path: string): unknown {
   if (!path) return undefined;
-  const parts = path.replace(/\[(\d+)\]/g, ".$1").split(".").filter(Boolean);
+  // First pass: honor the probe route's \0. escape marker when present
+  if (path.includes("\0")) {
+    const parts = path.split("\0").flatMap((p) => (p.startsWith(".") ? [p.slice(1)] : [p]));
+    let cursor: unknown = payload;
+    for (const part of parts.filter(Boolean)) {
+      if (cursor == null || typeof cursor !== "object") return undefined;
+      cursor = (cursor as Record<string, unknown>)[part];
+    }
+    return cursor;
+  }
+  // Second pass: segment-by-segment with longest-prefix key matching
   let cursor: unknown = payload;
-  for (const part of parts) {
-    if (cursor == null || typeof cursor !== "object") return undefined;
-    cursor = (cursor as Record<string, unknown>)[part];
+  let rest = path;
+  while (rest.length > 0) {
+    if (cursor == null || typeof cursor !== "object" || Array.isArray(cursor)) return undefined;
+    const obj = cursor as Record<string, unknown>;
+    // Longest literal key that matches the start of the remainder
+    let matchedKey: string | null = null;
+    for (const key of Object.keys(obj)) {
+      if (
+        rest === key ||
+        rest.startsWith(`${key}.`) ||
+        rest.startsWith(`${key}[`)
+      ) {
+        if (!matchedKey || key.length > matchedKey.length) matchedKey = key;
+      }
+    }
+    if (!matchedKey) return undefined;
+    cursor = obj[matchedKey];
+    rest = rest.slice(matchedKey.length);
+    while (rest.startsWith(".")) rest = rest.slice(1);
   }
   return cursor;
 }
@@ -1166,6 +1195,19 @@ function formatStatValue(
       if (value >= 1024) return `${(value / 1024).toFixed(0)} KB`;
       return `${value} B`;
     }
+    case "mb": {
+      // Auto-scale within the MB→TB range (1024-based): 46.6 → "46.6 MB"
+      if (typeof value !== "number") return null;
+      if (value >= 1024 ** 2 * 1024) return `${(value / 1024 ** 3).toFixed(2)} TB`;
+      if (value >= 1024 ** 2) return `${(value / 1024 ** 2).toFixed(2)} GB`;
+      return `${Math.round(value * 10) / 10} MB`;
+    }
+    case "gb": {
+      // Auto-scale within the GB→TB range (1024-based)
+      if (typeof value !== "number") return null;
+      if (value >= 1024 ** 2 * 1024) return `${(value / 1024 ** 3).toFixed(2)} TB`;
+      return `${Math.round((value / 1024 ** 2) * 100) / 100} GB`;
+    }
     case "duration": {
       if (typeof value !== "number") return null;
       const s = Math.round(value);
@@ -1178,10 +1220,13 @@ function formatStatValue(
       return `${s}s`;
     }
     default: {
-      // Auto
+      // Auto: commas + trimmed decimals (4818295.3 → "4,818,295.3")
       if (typeof value === "number") {
-        if (Number.isInteger(value) && Math.abs(value) < 1e6) return String(value);
-        return String(Math.round(value * 100) / 100);
+        if (!Number.isFinite(value)) return null;
+        const rounded = Math.round(value * 100) / 100;
+        return rounded.toLocaleString("en-US", {
+          maximumFractionDigits: 2,
+        });
       }
       if (typeof value === "boolean") return value ? "Yes" : "No";
       return String(value);

@@ -14,8 +14,22 @@ const STAT_FORMATS: { value: CardStatFormat; label: string }[] = [
   { value: "ms", label: "ms" },
   { value: "percent", label: "%" },
   { value: "bytes", label: "Bytes" },
+  { value: "mb", label: "MB" },
+  { value: "gb", label: "GB" },
   { value: "duration", label: "Duration" },
 ];
+
+/** Render a sample value compactly for dropdown option text */
+function sampleText(sample: unknown): string {
+  if (typeof sample === "number") {
+    return Number.isInteger(sample) ? String(sample) : String(Math.round(sample * 100) / 100);
+  }
+  if (typeof sample === "boolean") return sample ? "true" : "false";
+  if (typeof sample === "string") {
+    return sample.length > 18 ? `${sample.slice(0, 17)}…` : sample;
+  }
+  return "";
+}
 
 let statKeyCounter = 0;
 export function newStatDraft(path: string, label: string): CardMetricStatDraft {
@@ -74,6 +88,7 @@ export function CardMetricPicker({ fields, value, onChange }: CardMetricPickerPr
         </span>
         <select
           value={value.sparklinePath ?? ""}
+          title={value.sparklinePath ?? "endpoint latency"}
           onChange={(e) =>
             onChange({ ...value, sparklinePath: e.target.value || null })
           }
@@ -81,8 +96,9 @@ export function CardMetricPicker({ fields, value, onChange }: CardMetricPickerPr
         >
           <option value="">Endpoint Latency</option>
           {numberFields.map((f) => (
-            <option key={f.path} value={f.path}>
-              {f.suggestedLabel} ({f.path}) — e.g. {String(f.sample)}
+            <option key={f.path} value={f.path} title={f.path}>
+              {f.suggestedLabel} ({f.path})
+              {typeof f.sample === "number" ? ` — e.g. ${sampleText(f.sample)}` : ""}
             </option>
           ))}
         </select>
@@ -108,6 +124,7 @@ export function CardMetricPicker({ fields, value, onChange }: CardMetricPickerPr
           <div key={stat.key} className="flex items-center gap-1.5">
             <select
               value={stat.path}
+              title={stat.path}
               onChange={(e) =>
                 setStats((prev) =>
                   prev.map((s) =>
@@ -126,8 +143,9 @@ export function CardMetricPicker({ fields, value, onChange }: CardMetricPickerPr
               className={`${selectCls} flex-1`}
             >
               {scalarFields.map((f) => (
-                <option key={f.path} value={f.path}>
+                <option key={f.path} value={f.path} title={f.path}>
                   {f.suggestedLabel} ({f.path})
+                  {typeof f.sample !== "object" ? ` — e.g. ${sampleText(f.sample)}` : ""}
                 </option>
               ))}
             </select>
@@ -183,6 +201,7 @@ export function CardMetricPicker({ fields, value, onChange }: CardMetricPickerPr
         </span>
         <select
           value={value.listPath ?? ""}
+          title={value.listPath ?? ""}
           onChange={(e) =>
             onChange({ ...value, listPath: e.target.value || null })
           }

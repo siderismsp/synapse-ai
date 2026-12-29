@@ -614,10 +614,73 @@ function TopologyEditor({
     [setNodes],
   );
 
-  // Seed edges from connectsTo ONLY when the user has never customized the
-  // edge list (no localStorage entry). After that, the saved edge list is
-  // authoritative — telemetry polls never touch it.
+  // Edge list resolution: server (GET /api/topology) first, then localStorage,
+  // and only seed defaults from connections[].connectsTo when the user has
+  // NEVER saved an edge list (undefined — an intentionally empty [] is kept).
+  const edgesResolvedRef = useRef(false);
   useEffect(() => {
+    if (edgesResolvedRef.current) return;
+    edgesResolvedRef.current = true;
+
+    const hydrate = (stored: StoredEdge[]) => {
+      const ids = new Set(connections.map((c) => c.id));
+      const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+      const hydrated: SynapseEdge[] = [];
+      for (const e of stored) {
+        if (!ids.has(e.source) || !ids.has(e.target)) continue;
+        // Respect nearest-side handles when the saved edge lacks them
+        let { sourceHandle, targetHandle } = e;
+        if (!sourceHandle || !targetHandle) {
+          const sp = nodeMap.get(e.source)?.position ?? autoPosition(0);
+          const tp = nodeMap.get(e.target)?.position ?? autoPosition(1);
+          const nearest = nearestHandles(sp, tp);
+          sourceHandle = sourceHandle ?? nearest.sourceHandle;
+          targetHandle = targetHandle ?? nearest.targetHandle;
+        }
+        hydrated.push({
+          id: e.id,
+          source: e.source,
+          target: e.target,
+          sourceHandle,
+          targetHandle,
+          type: "synapse",
+          interactionWidth: 24,
+          data: { active: false },
+        });
+      }
+        edgesResolvedRef.current = true;
+      setEdges(hydrated);
+    };
+
+    (async () => {
+      try {
+        const res = await fetch("/api/topology");
+        if (res.ok) {
+          const json = (await res.json()) as { edges?: StoredEdge[] };
+          if (Array.isArray(json.edges)) {
+            hydrate(json.edges);
+            return;
+          }
+        }
+      } catch {
+        // fall through to localStorage
+      }
+      const local = loadStoredEdges();
+      if (local !== null) {
+        hydrate(local);
+          return;
+      }
+        // Never configured → allow default seeding
+        edgesResolvedRef.current = true;
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connections]);
+
+  // Seed edges from connectsTo ONLY when no saved edge list exists anywhere
+  // (server or localStorage). Once resolved, telemetry polls and connection
+  // updates never touch the edge list.
+  useEffect(() => {
+    if (!edgesResolvedRef.current) return;
     if (loadStoredEdges() !== null) return;
     const ids = new Set(connections.map((c) => c.id));
     setEdges((prev) => {
@@ -724,7 +787,7 @@ function TopologyEditor({
       const res = await fetch("/api/topology", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ positions, connectsTo }),
+        body: JSON.stringify({ positions, connectsTo, edges }),
       });
       if (!res.ok) throw new Error(`Save failed (${res.status})`);
       // Update the in-memory saved-position snapshot from current nodes

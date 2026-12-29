@@ -89,7 +89,7 @@ export interface ServicesStatus {
 
 // --- Custom JSON endpoint (user-defined JSON API integration) ---
 
-export type CardStatFormat = "auto" | "ms" | "percent" | "bytes" | "duration";
+export type CardStatFormat = "auto" | "ms" | "percent" | "bytes" | "mb" | "gb" | "duration";
 
 export interface CardMetricStat {
   /** Dot-separated JSON path into the endpoint response (e.g. "data.uptime_s") */
